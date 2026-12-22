@@ -1,6 +1,8 @@
 # Development milestones
 
-These are local development versions. Only the current preview is packaged here.
+## 0.6.1
+
+Switched development builds to pnpm with a frozen lockfile, hoisted dependencies and explicit build approval for esbuild. The previous npm lockfile is archived as `package-lock.json.f`. No plugin feature changes.
 
 ## 0.6.0
 

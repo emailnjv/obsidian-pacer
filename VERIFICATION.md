@@ -2,7 +2,7 @@
 
 ## Checks completed
 
-- Run `npm run check` for strict TypeScript, ESLint, Prettier and automated regressions. Tests cover eligibility, template delimiters, interval overrides, workload balance, card identity, FSRS conflicts, BookOrbit passage matching, provider payloads and handbook upgrades.
+- Run `pnpm run check` for strict TypeScript, ESLint, Prettier and automated regressions. Tests cover eligibility, template delimiters, interval overrides, workload balance, card identity, FSRS conflicts, BookOrbit passage matching, provider payloads and handbook upgrades.
 - Desktop smoke test in an isolated macOS Obsidian 1.13.7 profile using synthetic Markdown. Loaded the plugin, started and paused a session, previewed a source, reopened a draft, snoozed a note, and opened the sidebar.
 - Created and rated a companion card. Renamed the source using Obsidian’s link update and verified the same question and schedule in the browser. Injected a synthetic second-device log with one duplicate event and one conflicting rating. Both distinct events remained.
 - Imported two synthetic highlights on one PDF page. Confirmed one classification and created a permanent note with attribution. The other passage stayed unclassified.

@@ -1,6 +1,6 @@
 # PACER for Obsidian
 
-PACER combines the type of information in a note with its stage in a slip-box. Start a short daily review, work on one activity, or use the sidebar while writing. Version 0.6.0 is a local preview for testing with Obsidian 1.11.4 or later.
+PACER combines the type of information in a note with its stage in a slip-box. Start a short daily review, work on one activity, or use the sidebar while writing. Version 0.6.1 is a preview for testing with Obsidian 1.11.4 or later.
 
 ## Try the preview
 
@@ -37,6 +37,6 @@ Back up the three plugin files, settings, handbook, learning files and edited no
 
 ## Development
 
-Use Node 22.13+ or Node 24+ and npm. Run `npm ci`, `npm run check`, then `npm run build`. The build produces `dist/pacer` with its scheduler license notices embedded. Run `npm run lab` to seed the ignored `.test-vault/PacerLab` on first use and refresh only plugin assets on subsequent builds. Open this folder as its own vault and reload the plugin after each rebuild. Keep the lab separate from your personal vault.
+Use Node 22.13+ or Node 24+ and pnpm 12. Run `pnpm install --frozen-lockfile`, `pnpm run check`, then `pnpm run build`. The build produces `dist/pacer` with its scheduler license notices embedded. Run `pnpm run lab` to seed the ignored `.test-vault/PacerLab` on first use and refresh only plugin assets on subsequent builds. Open this folder as its own vault and reload the plugin after each rebuild. Keep the lab separate from your personal vault.
 
 Use focused Conventional Commits. Run the release checks in [Verification](VERIFICATION.md) before moving a build into personal use. See [Changelog](CHANGELOG.md). The owner reserves both the 1.0.0 tag and release.

@@ -1,0 +1,27 @@
+{
+  "name": "obsidian-pacer",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "lint": "eslint src tests",
+    "format": "prettier --write src tests *.json *.mjs *.css",
+    "check": "tsc --noEmit && npm run lint && prettier --check src tests *.json *.mjs *.css && npm test",
+    "build": "node build.mjs",
+    "lab": "npm run build && node test-vault.mjs"
+  },
+  "dependencies": {
+    "ts-fsrs": "^6.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "obsidian": "^1.16.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

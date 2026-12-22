@@ -1,0 +1,9 @@
+{
+  "id": "pacer",
+  "name": "PACER",
+  "version": "0.6.0",
+  "minAppVersion": "1.11.4",
+  "description": "Rediscover notes, review flashcards and develop connected ideas using PACER and your slip-box.",
+  "author": "PACER contributors",
+  "isDesktopOnly": false
+}

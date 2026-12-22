@@ -1,0 +1,173 @@
+.pacer {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: clamp(10px, 3vw, 36px);
+  color: var(--text-normal);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.pacer h1,
+.pacer h2 {
+  letter-spacing: -0.035em;
+  margin: 1.2em 0 0.55em;
+}
+.pacer small {
+  color: var(--text-muted);
+  font-size: 0.78em;
+  letter-spacing: 0.055em;
+}
+.pacer button,
+.pacer a {
+  margin: 4px 7px 4px 0;
+  min-height: 34px;
+  height: auto;
+  white-space: normal;
+}
+.pacer label {
+  display: block;
+  font-size: 0.9em;
+  color: var(--text-muted);
+  margin: 12px 0;
+}
+.pacer input,
+.pacer textarea,
+.pacer select {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+}
+.pacer textarea {
+  min-height: 115px;
+  resize: vertical;
+}
+.pacer-panel,
+.pacer-preview {
+  padding: 20px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-secondary);
+}
+.pacer-panel h2 {
+  margin-top: 0;
+}
+.pacer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.pacer-row > :first-child {
+  flex: 1;
+}
+.pacer-prompt {
+  font-size: 1.2em;
+  border-left: 3px solid var(--interactive-accent);
+  padding-left: 1em;
+}
+.pacer-columns {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.pacer-columns > * {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.pacer-preview {
+  max-height: 55vh;
+  overflow: auto;
+}
+.pacer p {
+  white-space: pre-wrap;
+}
+.pacer-actions {
+  margin-top: 20px;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 14px;
+}
+.is-mobile .pacer button {
+  min-height: 44px;
+}
+.is-mobile aside.pacer-preview {
+  position: fixed;
+  inset: auto 0 0;
+  max-height: 75vh;
+  z-index: var(--layer-modal);
+  box-shadow: var(--shadow-l);
+}
+.pacer-panel small {
+  display: block;
+  margin: 8px 0;
+}
+.pacer-panel {
+  background: linear-gradient(
+    115deg,
+    var(--background-secondary) 45%,
+    color-mix(
+      in srgb,
+      var(--interactive-accent) 10%,
+      var(--background-secondary)
+    )
+  );
+}
+.pacer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.pacer-grid button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 14px 12px;
+  box-shadow: none;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+.pacer-grid button:hover:not(:disabled) {
+  background: var(--background-modifier-hover);
+}
+.pacer-grid button span:first-child {
+  color: var(--text-accent);
+  display: flex;
+}
+.pacer-grid strong {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.pacer progress {
+  width: 100%;
+  height: 6px;
+  display: block;
+  margin: 10px 0 15px;
+  accent-color: var(--interactive-accent);
+}
+.pacer input {
+  min-height: 34px;
+}
+.pacer h1 {
+  font-size: 2em;
+  margin-top: 0.45em;
+}
+.pacer h2 {
+  font-size: 1.2em;
+}
+.pacer .pacer-panel h2 {
+  font-size: 1.35em;
+}
+@media (max-width: 530px) {
+  .pacer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pacer-grid button {
+    gap: 5px;
+    padding: 10px 6px;
+  }
+  .pacer-grid button span:first-child {
+    display: none;
+  }
+}

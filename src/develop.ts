@@ -7,7 +7,7 @@ import {
   reconcile,
   records,
 } from "./books";
-import { types, safe, type Item, type Kind } from "./core";
+import { types, typeUses, safe, type Item, type Kind } from "./core";
 import { button, dialog, el, input, select } from "./ui";
 import type Pacer from "./main";
 import { saveLearning } from "./writing";
@@ -71,52 +71,93 @@ export async function resolveBook(p: Pacer, i: Item) {
   const md = await p.store.read(path);
   const { missing, items } = await reconcile(i, await p.store.read(i.path), md);
   const m = dialog(p.app, "Unmatched highlights");
-  const used = new Set(records(md).map((r) => r.id));
-  for (const r of missing) {
-    el(m.contentEl, "h3", "Previous passage");
-    el(m.contentEl, "p", r.text);
-    for (const item of items.filter((x) => !used.has(x.passage!))) {
-      el(m.contentEl, "p", item.text);
-      button(m.contentEl, "Match to this passage", async () => {
-        await rememberPassage(
-          p,
-          { ...item, passage: r.id },
-          undefined,
-          "",
-          true,
-        );
-        m.close();
-        p.refresh();
-      });
-    }
-  }
   el(
     m.contentEl,
     "p",
-    "Leave unresolved to keep existing learning material unchanged.",
+    "Compare each saved highlight with the current passages. Match only the same passage to keep its review history. Close this window to leave the others unchanged.",
   );
+  const used = new Set(records(md).map((r) => r.id));
+  for (const r of missing) {
+    el(m.contentEl, "h3", "Saved highlight");
+    el(m.contentEl, "p", r.text);
+    for (const item of items.filter((x) => !used.has(x.passage!))) {
+      el(m.contentEl, "p", item.text);
+      button(
+        m.contentEl,
+        "Match this passage",
+        async () => {
+          await rememberPassage(
+            p,
+            { ...item, passage: r.id },
+            undefined,
+            "",
+            true,
+          );
+          m.close();
+          new Notice("Highlight matched.");
+          p.refresh();
+        },
+        false,
+        item.text,
+      );
+    }
+  }
+}
+function destination(i: Item) {
+  if (i.insight) return "this work insight";
+  if (i.reading?.quote !== undefined) return "this quote note";
+  if (i.passage) return "the PACER note for this highlight";
+  return "this note";
 }
 export function classify(p: Pacer, i: Item, suggestion?: string) {
-  const m = dialog(p.app, "Choose PACER type");
+  const m = dialog(p.app, "Choose a PACER type");
+  el(m.contentEl, "h3", i.title);
+  el(
+    m.contentEl,
+    "p",
+    "How will you use this idea? PACER saves your choice in " +
+      destination(i) +
+      ".",
+  );
+  const examples = el(m.contentEl, "ul");
+  for (const t of types) el(examples, "li", t + " · " + typeUses[t]);
   const conflicts = i.reading?.conflicts ?? [];
   if (conflicts.length > 1)
     el(
       m.contentEl,
       "p",
-      "Earlier types include " +
-        conflicts.join(" and ") +
-        ". Choose the type to use here. Earlier records stay intact.",
+      "Earlier reviews used different types (" +
+        conflicts.join(", ") +
+        "). Your choice keeps the earlier records intact.",
     );
-  const choice = select(m.contentEl, i.title, types, suggestion || i.kind);
+  if (suggestion)
+    el(
+      m.contentEl,
+      "p",
+      "AI suggestion · " + suggestion + ". Check it before saving.",
+    );
+  const choice = select(
+    m.contentEl,
+    "PACER type",
+    ["Choose a type", ...types],
+    suggestion || i.kind,
+  );
+  choice.options[0].value = "";
+  choice.options[0].disabled = true;
+  choice.required = true;
   button(
     m.contentEl,
-    "Confirm classification",
+    "Save PACER type",
     async () => {
+      if (choice.selectedIndex < 1) throw Error("Choose a PACER type first.");
       const kind = choice.value as Kind;
       if (i.passage || i.insight) await rememberPassage(p, i, kind);
       else {
         const f = p.store.file(i.path);
-        if (!f) throw Error("Missing source");
+        if (!f)
+          throw Error(
+            "The note is unavailable. Reopen it to choose a PACER type.",
+          );
         await p.app.fileManager.processFrontMatter(f, (fm) => {
           const tags = Array.isArray(fm.tags)
             ? fm.tags
@@ -137,28 +178,36 @@ export function classify(p: Pacer, i: Item, suggestion?: string) {
       i.kind = kind;
       p.remember();
       m.close();
+      new Notice("PACER type saved.");
       p.refresh();
     },
     true,
   );
 }
 export function develop(p: Pacer, i: Item, draft: string, connect = false) {
-  const m = dialog(
-    p.app,
-    connect ? "Connect ideas" : "Develop a permanent note",
-  );
+  const m = dialog(p.app, connect ? "Connect ideas" : "Create permanent note");
   const box = m.contentEl;
-  const title = !connect ? input(box, "Title · one idea") : null;
-  const lead = !connect
-    ? input(box, "Summary · up to three sentences", draft, true)
-    : null;
-  const details = !connect
-    ? input(box, "Explain it in your own words", "", true)
-    : null;
+  el(
+    box,
+    "p",
+    connect
+      ? "Choose a related note. PACER adds the link and your reason to " +
+          destination(i) +
+          ". Your draft stays in the review."
+      : "Give one idea a title and summarize it in your own words. Aim for one to three sentences.",
+  );
+  const title = !connect ? input(box, "Title") : null;
+  const lead = !connect ? input(box, "Summary", draft, true) : null;
+  if (title && lead) title.required = lead.required = true;
+  const details = !connect ? input(box, "Details (optional)", "", true) : null;
   const kind = !connect
-    ? select(box, "Classification", ["Unclassified", ...types], i.kind)
+    ? select(box, "PACER type", ["Unclassified", ...types], i.kind)
     : null;
-  const related = input(box, "Related note · optional");
+  const related = input(
+    box,
+    connect ? "Related note" : "Related note (optional)",
+  );
+  related.required = connect;
   const id = crypto.randomUUID();
   const list = el(box, "datalist");
   list.id = id;
@@ -175,24 +224,29 @@ export function develop(p: Pacer, i: Item, draft: string, connect = false) {
   };
   related.oninput = suggest;
   suggest();
-  const why = input(box, "Why are these ideas related?");
-  const question = !connect ? input(box, "What remains unanswered?") : null;
+  const why = input(box, "Complete “because…” (optional)");
+  const question = !connect ? input(box, "Open question (optional)") : null;
   button(
     box,
     connect ? "Save connection" : "Create permanent note",
     async () => {
-      if (related.value && !choices.some((x) => x.path === related.value))
+      if (
+        (connect || why.value.trim() || related.value) &&
+        !choices.some((x) => x.path === related.value)
+      )
         throw Error("Choose a related note from the list.");
       const ref = related.value
         ? wiki(related.value) + (why.value ? " because " + why.value : "")
         : "";
       if (connect) {
-        if (!ref) throw Error("Choose a related note");
         if (i.passage || i.insight)
           await rememberPassage(p, i, undefined, "- see:: " + ref, false, true);
         else {
           const f = p.store.file(i.path);
-          if (!f) throw Error("Missing source");
+          if (!f)
+            throw Error(
+              "The note is unavailable. Reopen it to add a connection.",
+            );
           await p.app.vault.process(
             f,
             (md) => md.trimEnd() + "\n- see:: " + safe(ref) + "\n",
@@ -200,8 +254,12 @@ export function develop(p: Pacer, i: Item, draft: string, connect = false) {
         }
       } else {
         const name = title!.value.trim();
-        if (!name || /[\\/:*?"<>|#^[\]]/.test(name) || !lead!.value.trim())
-          throw Error("Provide a valid note title and summary.");
+        if (!name) throw Error("Enter a title for the permanent note.");
+        const invalid = name.match(/[\\/:*?"<>|#^[\]]/);
+        if (invalid)
+          throw Error("Remove “" + invalid[0] + "” from the note title.");
+        if (!lead!.value.trim())
+          throw Error("Summarize the idea before creating the note.");
         const path = p.c.paths[2] + "/" + name + ".md";
         const template = await p.store.read("6 - Templates/3_Note Template.md");
         const parts = template
@@ -244,43 +302,53 @@ export function develop(p: Pacer, i: Item, draft: string, connect = false) {
             new Notice(
               "Permanent note saved. Open its source to add the connection manually.",
             );
+            m.close();
+            return;
           }
         }
       }
       m.close();
-      new Notice("Saved");
+      new Notice(connect ? "Connection saved." : "Permanent note created.");
     },
     true,
   );
 }
 export function bookSettings(p: Pacer, box: HTMLElement) {
-  el(box, "h2", "BookOrbit · optional read-only access");
+  el(box, "h2", "BookOrbit lookups");
+  el(
+    box,
+    "p",
+    "Connect on this device to look up book details and compare highlights. PACER only reads from BookOrbit. You can review imported notes offline.",
+  );
   const host = input(
     box,
-    "Server base URL on this device",
+    "BookOrbit server URL (HTTPS)",
     p.app.loadLocalStorage("pacer-server") ?? "",
   );
-  const token = input(
-    box,
-    "Bearer token · leave blank to retain for same server",
-  );
+  const token = input(box, "Bearer token");
   token.setAttribute("type", "password");
-  button(box, "Save connection", () => {
+  el(
+    box,
+    "small",
+    "Leave the token blank to keep it for the same server. Changing the URL clears the old token. Clear the URL and save to disconnect.",
+  );
+  button(box, "Save BookOrbit settings", () => {
     const url = host.value.trim().replace(/\/$/, "");
     if (url && !/^https:\/\/[a-z0-9.\-:]+(\/[\w\-./]*)?$/i.test(url))
-      throw Error("Use an HTTPS server.");
+      throw Error("Use an HTTPS URL for the BookOrbit server.");
     if (url !== p.app.loadLocalStorage("pacer-server") || token.value)
       p.app.secretStorage.setSecret("pacer-bookorbit", token.value);
     p.app.saveLocalStorage("pacer-server", url);
     token.value = "";
-    new Notice("Connection saved");
+    new Notice(url ? "BookOrbit settings saved." : "BookOrbit disconnected.");
   });
 }
 export async function bookInfo(p: Pacer, i: Item) {
   const url = p.app.loadLocalStorage("pacer-server");
-  if (!url) throw Error("Configure BookOrbit in PACER settings first.");
+  if (!url)
+    throw Error("Enter the BookOrbit server URL in PACER settings first.");
   if (!p.app.secretStorage.getSecret("pacer-bookorbit"))
-    throw Error("Configure the BookOrbit access token.");
+    throw Error("Enter the BookOrbit bearer token in PACER settings.");
   const headers = {
     Authorization: "Bearer " + p.app.secretStorage.getSecret("pacer-bookorbit"),
   };
@@ -293,7 +361,7 @@ export async function bookInfo(p: Pacer, i: Item) {
   if (res.status !== 200)
     throw Error("BookOrbit unavailable. Local reviews still work.");
   const m = dialog(p.app, "BookOrbit · " + i.title);
-  button(m.contentEl, "Compare synced highlights with server", () =>
+  button(m.contentEl, "Compare highlights with BookOrbit", () =>
     checkAnnotations(p, i, m.contentEl),
   );
   const data = res.json;
@@ -315,7 +383,9 @@ async function checkAnnotations(p: Pacer, i: Item, box: HTMLElement) {
   const server = p.app.loadLocalStorage("pacer-server");
   const token = p.app.secretStorage.getSecret("pacer-bookorbit");
   if (!server || !token || !i.book)
-    throw Error("Configure the BookOrbit access token.");
+    throw Error(
+      "Check the BookOrbit server URL and bearer token in PACER settings.",
+    );
   const items: Annotation[] = [];
   let page = 1;
   let more = true;
@@ -332,7 +402,7 @@ async function checkAnnotations(p: Pacer, i: Item, box: HTMLElement) {
     });
     if (response.status !== 200 || !Array.isArray(response.json?.items))
       throw Error(
-        "Annotation lookup unavailable. Synced notes remain available.",
+        "PACER could not load BookOrbit highlights. You can still review imported notes.",
       );
     const rows: Annotation[] = response.json.items;
     items.push(...rows.filter((row) => String(row.bookId) === i.book));
@@ -358,10 +428,11 @@ async function checkAnnotations(p: Pacer, i: Item, box: HTMLElement) {
   el(
     box,
     "p",
-    matched.length +
+    "Highlights with one matching passage in BookOrbit · " +
+      matched.length +
       " of " +
       local.length +
-      " synced passages have one exact server match. Local notes remain unchanged.",
+      ". Your notes are unchanged.",
   );
   if (i.passage) {
     const matches = annotationMatches(
@@ -373,9 +444,9 @@ async function checkAnnotations(p: Pacer, i: Item, box: HTMLElement) {
       box,
       "p",
       matches.length === 1
-        ? "Selected passage matched" +
+        ? "This highlight has one match" +
             (matches[0].id != null ? " · ID " + matches[0].id : "")
-        : "No unique match for this passage. Compare in BookOrbit.",
+        : "PACER could not identify a single match for this highlight. Check it in BookOrbit.",
     );
   }
 }

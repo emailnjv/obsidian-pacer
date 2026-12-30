@@ -15,6 +15,19 @@ export const modes = [
   "Classify",
   "Vocabulary",
 ];
+// Sessions store mode names, so display labels can change independently.
+export function activityLabel(mode: string) {
+  switch (mode) {
+    case "Recall":
+      return "Flashcards";
+    case "Practice":
+      return "Practice by type";
+    case "Develop":
+      return "Develop ideas";
+    default:
+      return mode;
+  }
+}
 const cost = [25, 60, 120, 90, 150, 25, 25];
 export const batchSize = 40;
 function source(i: Item) {

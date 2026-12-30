@@ -28,11 +28,11 @@ import {
   sendSelection,
 } from "./integration-ui";
 import { Store } from "./store";
-import { button, dialog, el, error, input, link, select } from "./ui";
+import { button, count, dialog, el, error, input, link, select } from "./ui";
 
 import { cards, compose, recall } from "./recall";
 import { customize, dashboard } from "./dashboard";
-import { plan } from "./plan";
+import { activityLabel, plan } from "./plan";
 import {
   rememberPassage,
   classify,
@@ -65,7 +65,7 @@ export default class Pacer extends Plugin {
     if (this.session) this.remember();
     this.addCommand({
       id: "send-work",
-      name: "Send selection to PACER",
+      name: "Review Workday selection",
       editorCallback: (editor, ctx) => {
         if (ctx.file)
           void sendSelection(this, ctx.file, editor.getSelection()).catch(
@@ -85,7 +85,7 @@ export default class Pacer extends Plugin {
     });
     this.registerView(home, (l) => new View(l, this, false));
     this.registerView(side, (l) => new View(l, this, true));
-    this.addRibbonIcon("layers", "Open PACER", () => this.open());
+    this.addRibbonIcon("layers", "Open PACER dashboard", () => this.open());
     this.addCommand({
       id: "home",
       name: "Open dashboard",
@@ -109,7 +109,7 @@ export default class Pacer extends Plugin {
     });
     this.addCommand({
       id: "make-card",
-      name: "Create card from selection",
+      name: "Create flashcard from selection",
       editorCallback: (editor, ctx) => {
         if (ctx.file)
           compose(
@@ -322,7 +322,9 @@ export default class Pacer extends Plugin {
       current.text !== i.text
     ) {
       this.refresh();
-      new Notice("Source or schedule changed. Check the refreshed review.");
+      new Notice(
+        "The source or schedule changed. Check the updated item before continuing.",
+      );
       return;
     }
     return current;
@@ -334,12 +336,14 @@ export default class Pacer extends Plugin {
       return;
     }
     if (this.session) {
-      new Notice("Finish or end the current session first.");
+      new Notice(
+        "Resume or end your current session on the PACER dashboard first.",
+      );
       return;
     }
     if (!queue) queue = (await this.library()).queue;
     if (!queue.length) {
-      new Notice("Nothing due in this activity.");
+      new Notice("No items are ready for this review.");
       return;
     }
     this.session = {
@@ -389,13 +393,14 @@ export default class Pacer extends Plugin {
     if (s.at >= s.queue.length) {
       this.session = undefined;
       this.focus = false;
-      new Notice("Session complete");
+      new Notice("Session complete.");
     }
     this.remember();
     this.refresh();
   }
   async openPath(path: string, section = "", anchor = "") {
-    if (!this.store.file(path)) throw Error("Source unavailable.");
+    if (!this.store.file(path))
+      throw Error("Source unavailable. Check its path or sync status.");
     await this.app.workspace.openLinkText(
       destination(path, section, anchor),
       path,
@@ -407,6 +412,21 @@ export default class Pacer extends Plugin {
     if (!f) throw Error("Source unavailable. Check its path or sync status.");
     await this.app.workspace.getLeaf("tab").openFile(f);
   }
+}
+
+function reviewPrompt(i: Item, c: Config, h: EventRow[]) {
+  if (i.guide !== undefined) return i.text;
+  if (i.mode === "Classify")
+    return i.kind
+      ? `The current PACER type is ${i.kind}. Choose Done to continue or Classify to change it.`
+      : "How will you use this idea? Choose Classify to save a PACER type, or Done to leave it unclassified.";
+  if (i.mode === "Connect")
+    return "Which idea does this explain or challenge? Choose Connect to link the notes and explain why.";
+  if (i.mode === "Develop")
+    return "Explain one idea in your own words. Choose Create permanent note to use your draft as the summary.";
+  if (i.book && !i.passage)
+    return "Which idea changed your thinking? Where could you apply it?";
+  return prompt(i, c, h.filter((e) => e.target === i.id).length);
 }
 
 class View extends ItemView {
@@ -465,12 +485,20 @@ class View extends ItemView {
     el(
       page,
       "small",
-      this.bar ? "PACER  /  CURRENT NOTE" : "PACER  /  LEARNING WORKSPACE",
+      this.bar
+        ? "PACER · Current note"
+        : p.focus
+          ? "PACER · Review"
+          : "PACER · Dashboard",
     );
     if (this.bar) {
       const f = this.app.workspace.getActiveFile();
       if (!f || f.extension !== "md" || under(f.path, root)) {
-        el(page, "p", "Open a Markdown note to see its learning tools.");
+        el(
+          page,
+          "p",
+          "Open a Markdown note outside the PACER data folder to see its review options.",
+        );
         return;
       }
       const state = await p.catalog.get(p.c);
@@ -482,7 +510,7 @@ class View extends ItemView {
       );
       const mode = select(
         page,
-        "Review eligibility",
+        "Include this note in reviews?",
         ["Follow rules", "Include", "Exclude"],
         Object.hasOwn(p.c.overrides, f.path)
           ? p.c.overrides[f.path]
@@ -506,26 +534,32 @@ class View extends ItemView {
           page,
           "p",
           related.length
-            ? related.length + " individual reviews"
-            : "This note is outside whole-note review.",
+            ? count(related.length, "item") + " to review individually."
+            : "PACER does not review this note as a whole.",
         );
         for (const item of related.slice(0, 12))
           button(page, item.title, async () => {
             await p.open();
             await p.start([item]);
-          });
+          }).setAttribute("aria-label", "Review " + item.title);
+        if (related.length > 12)
+          el(
+            page,
+            "small",
+            "Showing the first 12. Open the dashboard to browse all items.",
+          );
         if (state.works.some((w) => w.source.path === f.path))
           el(
             page,
             "p",
-            "Select text and run Send selection to PACER, or check Workday on the dashboard.",
+            "Select saved text and run Review Workday selection, or open Workday suggestions on the dashboard.",
           );
         button(page, "Open dashboard", () => p.open());
         return;
       }
       el(page, "h3", i.title);
       button(page, "Classify", () => classify(p, i));
-      button(page, "Develop idea", () => develop(p, i, ""));
+      button(page, "Create permanent note", () => develop(p, i, ""));
       button(page, "Create flashcard", () => compose(p, i));
       el(page, "p", prompt(i, p.c, 0));
       button(
@@ -552,34 +586,40 @@ class View extends ItemView {
     el(page, "h1", "Today");
     const library = await p.library();
     if (draw !== this.drawn) return;
-    const items = library.data.notes;
-
     const panel = el(page, "section", "", "pacer-panel");
     el(panel, "h2", s ? "Continue your review" : "Daily review");
     el(
       panel,
       "p",
       s
-        ? `${s.at} of ${s.queue.length} complete`
-        : `${items.length} eligible notes and passages`,
+        ? `Resume at item ${s.at + 1} of ${s.queue.length}.`
+        : library.queue.length
+          ? `${count(library.queue.length, "item")} · ${p.c.minutes} min target`
+          : library.pools.some((pool) => pool.length)
+            ? "No items fit your daily settings. Choose an activity or adjust your time and shares in PACER settings."
+            : "No reviews due. Browse your notes or come back later.",
     );
     if (s) {
       const meter = el(panel, "progress");
       meter.max = s.queue.length;
       meter.value = s.at;
+      meter.setAttribute("aria-label", "Session progress");
     }
     button(
       panel,
       s ? "Resume session" : "Start daily review",
       () => p.start(),
       true,
-    );
+    ).disabled = !s && !library.queue.length;
     if (s)
       button(panel, "End session", () => {
-        const m = dialog(
-          this.app,
-          "End this session and discard the current draft?",
+        const m = dialog(this.app, "End this session?");
+        el(
+          m.contentEl,
+          "p",
+          "Ending clears your current draft and the remaining queue. Completed reviews and saved notes stay intact.",
         );
+        button(m.contentEl, "Cancel", () => m.close());
         button(m.contentEl, "End session", () => {
           p.session = undefined;
           p.focus = false;
@@ -589,7 +629,7 @@ class View extends ItemView {
         });
       });
     button(panel, "Handbook", () => help(p, 0));
-    button(panel, "Note sidebar", () => p.open(true));
+    button(panel, "Open note sidebar", () => p.open(true));
     await dashboard(p, page, library, panel, this.searches);
     const doc = page.ownerDocument;
     if (cursor && draw === this.drawn && doc.activeElement === doc.body) {
@@ -607,13 +647,13 @@ class View extends ItemView {
     if (draw !== this.drawn) return;
     this.displayed = { ref, snapshot: JSON.stringify(i) };
     if (!i) {
-      el(page, "h2", "Review unavailable");
+      el(page, "h2", "This item is unavailable");
       el(
         page,
         "p",
-        "Check sync, exclusions or upgrade matches. Your draft is still on this device.",
+        "Pause to check sync, review rules or upgrade matches. To skip this item without recording a review, copy any draft you want to keep and clear the field.",
       );
-      const draft = input(page, "Recover draft", s.draft, true);
+      const draft = input(page, "Draft on this device", s.draft, true);
       draft.oninput = () => {
         s.draft = draft.value;
         p.remember();
@@ -622,18 +662,23 @@ class View extends ItemView {
         p.focus = false;
         p.refresh();
       });
-      button(page, "Skip without grading", () => {
+      button(page, "Skip this item", () => {
         if (s.draft) throw Error("Copy and clear the draft first.");
         p.advance(s);
       });
       return;
     }
     const head = el(page, "div", "", "pacer-row");
-    el(
-      head,
-      "small",
-      `${s.at + 1} / ${s.queue.length} · ${stages[i.stage] ?? "Note"} · ${i.kind ?? "Unclassified"}`,
-    );
+    const category = i.word
+      ? "Vocabulary"
+      : i.guide !== undefined
+        ? i.card
+          ? "Handbook flashcard"
+          : "Handbook exercise"
+        : i.card
+          ? "Flashcard"
+          : `${stages[i.stage] ?? "Note"} · ${i.kind ?? "Unclassified"}`;
+    el(head, "small", `${s.at + 1} of ${s.queue.length} · ${category}`);
     button(head, "Pause", () => {
       p.focus = false;
       p.refresh();
@@ -642,34 +687,25 @@ class View extends ItemView {
     const meter = el(page, "progress");
     meter.max = s.queue.length;
     meter.value = s.at;
-    if (i.mode) el(page, "small", i.mode);
+    meter.setAttribute("aria-label", "Session progress");
+    if (i.mode && !i.card) el(page, "small", activityLabel(i.mode));
     if (i.notice) el(page, "p", i.notice, "pacer-panel");
     if (i.card) {
       recall(p, page, i);
       return;
     }
-    el(
-      page,
-      "p",
-      i.guide !== undefined
-        ? i.text
-        : i.mode === "Classify"
-          ? "What will you do with this idea? Choose its PACER type or keep it unclassified."
-          : i.mode === "Connect"
-            ? "Which other idea does this explain or challenge? Use Connect to record why."
-            : i.mode === "Develop"
-              ? "Describe one reusable idea in your own words, then choose Develop idea."
-              : i.book && !i.passage
-                ? "Synthesize the book. What ideas changed your thinking, and what will you apply?"
-                : prompt(i, p.c, h.filter((e) => e.target === i.id).length),
-      "pacer-prompt",
-    );
+    el(page, "p", reviewPrompt(i, p.c, h), "pacer-prompt");
     const body = await p.store.body(i);
     const columns = el(page, "div", "", "pacer-columns");
     const work = el(columns, "div");
     if (i.guide === undefined)
       el(work, "p", body.slice(0, 320) || "No preview available.");
-    const draft = input(work, "Your thoughts · temporary draft", s.draft, true);
+    const draft = input(work, "Review draft", s.draft, true);
+    el(
+      work,
+      "small",
+      "Pause keeps your draft on this device. Save what you need before choosing when to review again. Each choice clears the draft.",
+    );
     draft.oninput = () => {
       s.draft = draft.value;
       p.remember();
@@ -719,12 +755,13 @@ class View extends ItemView {
     );
     if (i.guide === undefined)
       button(work, "Connect", () => develop(p, i, s.draft, true));
-    button(work, "Develop idea", () => develop(p, i, s.draft));
+    button(work, "Create permanent note", () => develop(p, i, s.draft));
     if (i.passage || i.insight)
       button(work, "Save reflection", async () => {
-        if (!s.draft.trim()) throw Error("Write a reflection first");
+        if (!s.draft.trim())
+          throw Error("Write your reflection in the review draft first.");
         await rememberPassage(p, i, undefined, s.draft);
-        new Notice("Reflection saved");
+        new Notice("Reflection saved.");
       });
     if (i.book && p.app.loadLocalStorage("pacer-server"))
       button(work, "Book information", () => bookInfo(p, i));
@@ -733,18 +770,24 @@ class View extends ItemView {
     originActions(p, work, i);
     if (i.url) link(work, "Open in BookOrbit", i.url);
     const actions = el(page, "div", "", "pacer-actions");
-    for (const action of ["Next", "Sooner", "Less often"])
-      button(actions, action, () => p.finish(i, action), action === "Next");
-    button(actions, "Snooze", () => {
-      const m = dialog(this.app, "Snooze until");
-      const d = input(m.contentEl, "Date");
+    el(
+      actions,
+      "p",
+      "When should this come up again? Done uses the usual interval.",
+    );
+    button(actions, "Done", () => p.finish(i, "Next"), true);
+    button(actions, "Review sooner", () => p.finish(i, "Sooner"));
+    button(actions, "Review later", () => p.finish(i, "Less often"));
+    button(actions, "Snooze until…", () => {
+      const m = dialog(this.app, "Snooze this item");
+      const d = input(m.contentEl, "Review again on");
       d.setAttribute("type", "date");
       button(
         m.contentEl,
         "Snooze",
         async () => {
           const until = new Date(d.value + "T00:00").getTime();
-          if (!(until > Date.now())) throw Error("Choose a future date");
+          if (!(until > Date.now())) throw Error("Choose a future date.");
           await p.finish(i, "Snooze", { until });
           m.close();
         },
@@ -761,20 +804,23 @@ class Preferences extends PluginSettingTab {
     this.containerEl.replaceChildren();
     const page = el(this.containerEl, "div", "", "pacer");
     const c = this.p.c;
-    configure(this.p, page);
-    bookSettings(this.p, page);
     customize(this.p, page);
-    discoverySettings(this.p, page);
     el(page, "h2", "Review rules");
+    el(
+      page,
+      "p",
+      "For ordinary notes, the sidebar choice takes priority, then excluded tags, included tags and the most specific folder. Separate multiple paths or tags with commas.",
+    );
+    el(page, "small", "Set AI exclusions separately for each provider.");
     for (const key of ["include", "exclude", "allow", "block"] as const) {
       const e = input(
         page,
         {
-          include: "Additional folders",
+          include: "Additional folders to include",
           exclude: "Excluded folders",
-          allow: "Include tags",
-          block: "Exclude tags",
-        }[key] + " · comma separated",
+          allow: "Included tags",
+          block: "Excluded tags",
+        }[key],
         c[key],
       );
       e.onchange = () => {
@@ -784,7 +830,7 @@ class Preferences extends PluginSettingTab {
     }
     const fallback = select(
       page,
-      "Unmatched notes",
+      "When no rule matches a note",
       ["Exclude", "Include"],
       c.fallback ? "Include" : "Exclude",
     );
@@ -792,11 +838,11 @@ class Preferences extends PluginSettingTab {
       c.fallback = !!fallback.selectedIndex;
       void this.p.saveData(c);
     };
-    el(page, "h2", "Stages and activities");
+    el(page, "h2", "Stage folders and review intervals");
     el(
       page,
       "p",
-      "Intervals average the stage and type values. Separate prompts with |.",
+      "Each stage folder is included by default. A note starts with its stage interval. If it has a PACER type, the starting interval is the average of both values.",
     );
     stages.forEach((name, n) => {
       const path = input(page, name + " folder", c.paths[n]);
@@ -804,24 +850,29 @@ class Preferences extends PluginSettingTab {
         c.paths[n] = path.value.trim();
         void this.p.saveData(c);
       };
-      const d = input(page, name + " days", String(c.days[n]));
+      const d = input(page, name + " interval in days", String(c.days[n]));
       d.onchange = () => {
         c.days[n] = Math.max(1, Number(d.value) || 7);
         void this.p.saveData(c);
       };
     });
+    el(page, "h2", "PACER types and prompts");
+    el(page, "p", "Separate prompts with | to rotate them across reviews.");
     types.forEach((k, n) => {
-      const e = input(page, k, c.prompts[k], true);
+      const e = input(page, k + " prompts", c.prompts[k], true);
       e.onchange = () => {
         c.prompts[k] = e.value;
         void this.p.saveData(c);
       };
-      const d = input(page, k + " days", String(c.typeDays[n]));
+      const d = input(page, k + " interval in days", String(c.typeDays[n]));
       d.onchange = () => {
         c.typeDays[n] = Math.max(1, Number(d.value) || 7);
         void this.p.saveData(c);
       };
     });
+    discoverySettings(this.p, page);
+    bookSettings(this.p, page);
+    configure(this.p, page);
   }
   hide() {
     this.p.refresh();

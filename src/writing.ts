@@ -57,20 +57,23 @@ export async function saveLearning(
     current.reading?.original !== i.reading?.original
   )
     throw Error(
-      "Source changed. Reopen before saving. Your draft is unchanged.",
+      "The source changed. Reopen the review before saving. Your draft is unchanged.",
     );
   if (i.insight || i.reading?.quote !== undefined) {
     await guarded(p, i, (raw) => editNote(i, raw, p.store.codec, edit));
   } else if (i.reading) {
     const source = p.store.file(i.path);
     if (!source || source.stat.mtime !== i.modified)
-      throw Error("Highlight changed. Reopen before saving.");
+      throw Error("The highlight changed. Reopen the review before saving.");
     const path =
       i.reading.companion ?? companions + "/" + (await signature(i.id)) + ".md";
     const file = p.store.file(path);
     const change = (raw: string) => {
       const { fm, body, header } = split(raw, p.store.codec);
-      if (fm.pacer_passage !== i.id) throw Error("Companion identity conflict");
+      if (fm.pacer_passage !== i.id)
+        throw Error(
+          "This saved note belongs to a different highlight. Check its source link.",
+        );
       if ("kind" in edit)
         return (
           "---\n" +

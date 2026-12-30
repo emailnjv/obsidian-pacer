@@ -9,10 +9,10 @@ export const endpoints: Record<string, string> = {
   Custom: "",
 };
 export const scopes = [
-  "Selected text",
-  "Current note",
-  "Linked notes",
-  "Vault search",
+  "Text only",
+  "Text and current item",
+  "Text, current item and linked notes",
+  "Text, current item and search results",
 ];
 export interface Provider {
   name: string;
@@ -46,7 +46,12 @@ export function allowed(i: Item, c: Provider) {
 }
 export function payload(c: Provider, content: string, key: string) {
   let url = c.endpoint;
-  const u = new URL(url);
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw Error("Enter a full endpoint URL for this provider.");
+  }
   if (
     u.username ||
     u.password ||
@@ -58,7 +63,7 @@ export function payload(c: Provider, content: string, key: string) {
     )
   )
     throw Error(
-      "Use HTTPS or explicitly trust a local server. Omit query parameters and credentials.",
+      "Use HTTPS for remote providers. Only use HTTP for a trusted local server. Remove credentials, query parameters and fragments from the URL.",
     );
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -80,4 +85,19 @@ export function payload(c: Provider, content: string, key: string) {
   }
 
   return { url, method: "POST", headers, body: JSON.stringify(body) };
+}
+
+export function suggestedFlashcard(text: string) {
+  try {
+    const card = JSON.parse(text.trim().replace(/^```(json)?|```$/gi, ""));
+    if (
+      typeof card?.question === "string" &&
+      card.question.trim() &&
+      typeof card.answer === "string" &&
+      card.answer.trim()
+    )
+      return { question: card.question, answer: card.answer };
+  } catch {
+    return;
+  }
 }

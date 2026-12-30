@@ -80,7 +80,10 @@ test("same passage text in two accounts, distinct annotations, no reader links a
   assert.match(joinReading(undefined, note).notice!, /archived/);
   const changed = collection(base, fm, raw.replace("Same", "Other"))[0];
   assert.equal(changed.id, joined.id);
-  assert.match(joinReading(changed, note).notice!, /changed/);
+  assert.match(
+    joinReading(changed, note).notice!,
+    /differs from the current highlight/,
+  );
   assert.equal(joinReading(changed, undefined).text, "Other [example]");
   const h = [
     { target: live[0].id, id: "x", action: "Next", at: 0, interval: day * 7 },

@@ -109,7 +109,9 @@ const app = {
   },
   metadataCache: {
     on() {},
+    resolvedLinks: {},
     getFileCache: (f) => ({ frontmatter: f.fm }),
+    getCache: (p) => ({ frontmatter: file(p)?.fm }),
     getFirstLinkpathDest: (ref) => file(ref + ".md"),
   },
   workspace: {
@@ -256,6 +258,13 @@ const seedWord = () =>
   assert.equal(files.size, initial.size);
   let view = views["pacer-home"]({});
   await view.draw();
+  assert.match(view.contentEl.textContent, /Practice by type/);
+  assert.equal(commands["send-work"].name, "Review Workday selection");
+  assert.equal(commands["make-card"].name, "Create flashcard from selection");
+  await click("Vocabulary list · 2", view.contentEl);
+  assert.match(first().textContent, /Add definition in BookOrbit/);
+  assert.match(first().textContent, /Review now/);
+  first().remove();
   await click("Upgrade matches · 1", view.contentEl);
   await click("Apply selected matches", first());
   snap = await p.library();
@@ -313,22 +322,86 @@ const seedWord = () =>
   );
   await click("Classify", view.contentEl);
   first().querySelector("select").value = "Evidence";
-  await click("Confirm classification", first());
+  await click("Save PACER type", first());
   assert.equal(file(quote).fm.information_type, "Evidence");
   assert.equal((await p.library()).data.byId.get(target).notice, undefined);
   await view.draw();
+  local.set("pacer-providers", {
+    Custom: {
+      name: "Custom",
+      endpoint: "https://example.org/chat",
+      model: "preview-only",
+      scope: 3,
+      folders: "",
+      tags: "",
+      trust: "Automatic",
+    },
+  });
+  await click("AI assistance", view.contentEl);
+  const ai = first();
+  const [, task, scope] = ai.querySelectorAll("select");
+  const searchTitle = ai.querySelector("input");
+  assert.equal(ai.querySelector("textarea").value, "My saved reflection");
+  assert.equal(scope.value, "Text and current item");
+  assert.ok(searchTitle.closest("[hidden]"));
+  assert.doesNotMatch(ai.textContent, /Send to Custom/);
+  task.selectedIndex = 1;
+  scope.selectedIndex = 0;
+  scope.onchange();
+  await click("Preview request", ai);
+  assert.match(ai.textContent, /Send to Custom/);
+  assert.match(ai.textContent, /https:\/\/example.org\/chat/);
+  const request = ai.querySelector(".pacer-preview").textContent;
+  assert.match(request, /Evidence/);
+  assert.match(request, /My saved reflection/);
+  assert.doesNotMatch(request, /Initial text/);
+  scope.selectedIndex = 3;
+  scope.oninput();
+  scope.onchange();
+  assert.doesNotMatch(ai.textContent, /Send to Custom/);
+  assert.equal(searchTitle.closest("[hidden]"), null);
+  searchTitle.value = "Other";
+  await click("Preview request", ai);
+  assert.match(ai.querySelector(".pacer-preview").textContent, /Another idea/);
+  assert.equal(network, 0);
+  ai.remove();
+  local.delete("pacer-providers");
+  await click("Create permanent note", view.contentEl);
+  assert.equal(first().querySelector("textarea").value, "My saved reflection");
+  assert.equal(first().querySelector("input[list]").required, false);
+  first().remove();
+  await click("Create flashcard", view.contentEl);
+  const [question, answer] = first().querySelectorAll("textarea");
+  assert.equal(question.value, "My saved reflection");
+  const format = first().querySelector("select");
+  format.selectedIndex = 1;
+  format.onchange();
+  assert.match(first().textContent, /Complete sentence/);
+  assert.match(first().textContent, /Exact words to hide/);
+  answer.value = "saved";
+  answer.oninput();
+  assert.match(first().textContent, /My \[…\] reflection/);
+  first().remove();
   await click("Connect", view.contentEl);
   const [related, why] = first().querySelectorAll("input");
+  assert.equal(related.required, true);
+  assert.doesNotMatch(related.parentElement.textContent, /optional/);
+  assert.equal(why.value, "");
   related.value = "2 - Literature/Other.md";
   why.value = "This is an example.";
   await click("Save connection", first());
+  assert.equal(p.session.draft, "My saved reflection");
   assert.ok(
     file(quote).md.includes(
       "## Connections\n\n- see:: [[2 - Literature/Other]] because This is an example.",
     ),
   );
   await view.draw();
-  await click("Next", view.contentEl);
+  await click("Done", view.contentEl);
+  assert.equal(
+    (await p.library()).data.events.get(target).at(-1).action,
+    "Next",
+  );
   assert.equal(
     (await p.library()).data.events.get(target).length,
     2,
@@ -336,7 +409,7 @@ const seedWord = () =>
   );
   for (const count of [2, 1]) {
     await view.draw();
-    await click("Workday · " + count, view.contentEl);
+    await click("Workday suggestions · " + count, view.contentEl);
     await click("Review suggestion", first());
     await click("Approve and create note", first());
   }
@@ -365,7 +438,7 @@ const seedWord = () =>
   );
   p.catalog.invalidate(meeting);
   await view.draw();
-  await click("Workday · 1", view.contentEl);
+  await click("Workday suggestions · 1", view.contentEl);
   const filter = first().querySelector("input");
   await click("Dismiss", first());
   for (const query of ["Temporary", ""]) {
@@ -388,7 +461,11 @@ const seedWord = () =>
   assert.equal(opened.length, 3);
   await p.start([data.words[0]]);
   await view.draw();
-  assert.ok(!view.contentEl.textContent.includes("Savings account"));
+  assert.doesNotMatch(
+    view.contentEl.textContent,
+    /Savings account|Unclassified/,
+  );
+  assert.match(view.contentEl.textContent, /What does this word mean here/);
   await click("Reveal answer", view.contentEl);
   assert.match(view.contentEl.textContent, /Savings account/);
   await refreshDuringReview();
@@ -409,6 +486,8 @@ const seedWord = () =>
   await p.start([(await p.library()).deck[0]]);
   await view.draw();
   await click("Reveal answer", view.contentEl);
+  assert.doesNotMatch(view.contentEl.textContent, /Unclassified/);
+  assert.match(view.contentEl.textContent, /Open flashcard note/);
   await click("Easy", view.contentEl);
   assert.equal((await p.library()).deck[0].card.round, "1");
   assert.equal(network, 0);
@@ -428,6 +507,38 @@ const seedWord = () =>
   const restored = load("pacer/main.js");
   await restored.onload();
   assert.equal((await restored.library()).data.events.get(target).length, 2);
+  for (const [label, action] of [
+    ["Review sooner", "Sooner"],
+    ["Review later", "Less often"],
+    ["Snooze until…", "Snooze"],
+  ]) {
+    const item = (await p.library()).data.byId.get("2 - Literature/Other.md");
+    await p.start([{ ...item, mode: "Classify" }]);
+    await view.draw();
+    if (action === "Sooner") {
+      assert.match(view.contentEl.textContent, /leave it unclassified/);
+      await click("Classify", view.contentEl);
+      assert.equal(first().querySelector("select").value, "");
+      await click("Save PACER type", first());
+      assert.match(notices.at(-1), /Choose a PACER type/);
+      first().remove();
+    }
+    const field = view.contentEl.querySelector("textarea");
+    field.value = "Only a draft";
+    field.oninput();
+    await click(label, view.contentEl);
+    if (action === "Snooze") {
+      assert.equal(p.session.draft, "Only a draft");
+      first().querySelector("input").value = "2099-01-01";
+      await click("Snooze", first());
+    }
+    assert.equal(local.get("pacer-session"), null);
+    assert.equal(
+      (await p.library()).data.events.get(item.id).at(-1).action,
+      action,
+    );
+    assert.equal(file(item.path).md, "Another idea.");
+  }
   console.log({
     passed: true,
     files: files.size,

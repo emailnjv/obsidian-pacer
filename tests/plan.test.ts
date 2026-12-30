@@ -1,7 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { plan } from "../src/plan";
+import { activityLabel, modes, plan } from "../src/plan";
 import { defaults as c } from "../src/core";
+test("dashboard labels preserve saved session modes and activity order", () => {
+  assert.deepEqual(
+    modes.map((mode) => [mode, activityLabel(mode)]),
+    [
+      ["Recall", "Flashcards"],
+      ["Rediscover", "Rediscover"],
+      ["Practice", "Practice by type"],
+      ["Connect", "Connect"],
+      ["Develop", "Develop ideas"],
+      ["Classify", "Classify"],
+      ["Vocabulary", "Vocabulary"],
+    ],
+  );
+});
+
 test("a backlog leaves time for other activities without duplicate sources", () => {
   const notes = Array.from({ length: 20 }, (_, n) => ({
     id: String(n),

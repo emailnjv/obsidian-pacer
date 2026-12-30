@@ -168,14 +168,14 @@ export async function selection(
   const text = selected.trim(),
     at = body.indexOf(text);
   if (!text || at < 0)
-    throw Error("Save the selection in the source note before sending.");
+    throw Error("Select text in a saved Workday note. Save any edits first.");
   const row = rows.find(
     (r) =>
       r.text === normalize(text) || text.includes("**Decision** · " + r.text),
   );
   if (row) return row;
   if (body.indexOf(text, at + 1) !== -1)
-    throw Error("Select more context to identify this passage.");
+    throw Error("This text appears more than once. Select a longer passage.");
   const section =
     [...body.slice(0, at).matchAll(/^#{1,6}\s+(.+)$/gm)].at(-1)?.[1].trim() ??
     "";
@@ -226,7 +226,9 @@ export function workMarkdown(
   if (data) {
     const section = heading(data.body, "Approved excerpt");
     if (!section || data.fm.pacer_insight !== id)
-      throw Error("Check the original excerpt in the note.");
+      throw Error(
+        "Check the work insight ID and its Approved excerpt heading before updating.",
+      );
     body =
       data.body.slice(0, section.at - section.text.length) +
       content +
@@ -246,7 +248,9 @@ export async function workNote(
   raw: string,
 ): Promise<Item> {
   if (!fm.pacer_insight || !fm.pacer_source || !fm.pacer_excerpt)
-    throw Error("Incomplete work insight");
+    throw Error(
+      "The work insight is missing its ID, source or excerpt reference.",
+    );
   const original =
     heading(body, "Approved excerpt")?.text.replace(/^> /, "") ?? "";
   return {

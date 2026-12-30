@@ -50,12 +50,12 @@ function decode(s: string) {
 }
 function accountOf(fm: Fields) {
   if (typeof fm.bo_account !== "string" || !fm.bo_account.trim())
-    throw Error("Missing Literature account");
+    throw Error("The Literature account is missing from the note properties.");
   return fm.bo_account;
 }
 function positive(value: unknown) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
-    throw Error("Invalid Literature identifier");
+    throw Error("Check the source and highlight IDs in the Literature note.");
   return value;
 }
 function identity(fm: Fields, n: number) {
@@ -81,7 +81,7 @@ export function collection(base: Item, fm: Fields, md: string) {
     fm.bo_source !== medium + ":" + source ||
     !Array.isArray(fm.bo_active)
   )
-    throw Error("Check collection properties");
+    throw Error("The collection properties do not match its BookOrbit source.");
   const live = new Set(fm.bo_active.map(positive)),
     seen = new Set<number>(),
     items: Item[] = [];
@@ -97,14 +97,16 @@ export function collection(base: Item, fm: Fields, md: string) {
       block.split("\n").filter((l) => l === "^bo-" + n).length !== 1 ||
       live.has(n) !== (m[1] === "live")
     )
-      throw Error("Duplicate or inconsistent highlight");
+      throw Error(
+        "A highlight ID is duplicated or does not match the active highlights.",
+      );
     seen.add(n);
     if (!live.has(n)) continue;
     const quote = block.split("\n\n^bo-" + n)[0];
     if (!quote.startsWith("> ") || quote === block)
-      throw Error("Broken passage");
+      throw Error("A highlight is missing its quote or block ID.");
     const original = decode(quote.replace(/^> ?/gm, "").trim());
-    if (!original) throw Error("Empty passage");
+    if (!original) throw Error("A highlight has no text.");
     const url =
       webLink(block.match(/\[Open in reader\]\(([^)\n]+)\)/)?.[1]) ?? base.url;
     items.push({
@@ -122,7 +124,9 @@ export function collection(base: Item, fm: Fields, md: string) {
     seen.size !== (text.match(/<!-- bo-(?:live|archive)-/g) ?? []).length ||
     seen.size !== (text.match(/<!-- bo-end -->/g) ?? []).length
   )
-    throw Error("Damaged highlight markers");
+    throw Error(
+      "Highlight markers are missing or inconsistent. Check the Literature import.",
+    );
   return items;
 }
 export function kinds(fm: Fields) {
@@ -146,7 +150,7 @@ export async function quoteNote(
     (fm.bookorbit_annotation_id != null &&
       fm.bookorbit_annotation_id !== key.reading.annotation)
   )
-    throw Error("Quote identity conflict");
+    throw Error("The quote note points to different highlight IDs.");
   const quote = decode(
     body
       .match(/^> \[!QUOTE\][^\n]*\r?\n((?:>[^\n]*\n?)+)/im)?.[1]
@@ -170,9 +174,9 @@ export function joinReading(
   if (!quote) return passage!;
   const reading = { ...passage?.reading, ...quote.reading! };
   const notice = !passage
-    ? "Original highlight archived or unavailable"
+    ? "The original highlight is archived or unavailable."
     : reading.quote && reading.quote !== reading.original
-      ? "Original highlight changed"
+      ? "The saved quote differs from the current highlight."
       : undefined;
   return { ...quote, reading, url: passage?.url, notice };
 }
@@ -193,9 +197,9 @@ export function appendSection(body: string, name: string, value: string) {
   const dest = heading(body, name);
   if (!dest)
     throw Error(
-      "Open the note to check its " +
+      "Check for a single " +
         name +
-        " heading. Your draft is unchanged.",
+        " heading and close any open code blocks. Your draft is unchanged.",
     );
   const text = safe(value.trim().replaceAll("\r\n", "\n")).replace(
     /^#{1,6}\s/gm,
@@ -227,9 +231,11 @@ export function editNote(i: Item, raw: string, codec: Codec, edit: Edit) {
       identity(fm, positive(fm.bo_annotation)).id !== i.id ||
       fm.bo_key !== "quote:" + i.reading.annotation
     )
-      throw Error("Quote identity changed");
+      throw Error(
+        "The quote now points to a different highlight. Reopen it before saving.",
+      );
   } else if (!i.insight || "work:" + fm.pacer_insight !== i.id)
-    throw Error("Insight identity changed");
+    throw Error("The work insight ID changed. Reopen the note before saving.");
   if ("kind" in edit)
     return (
       "---\n" + codec.print(setKind(fm, edit.kind)).trimEnd() + "\n---\n" + body
@@ -241,7 +247,10 @@ function regions(body: string) {
   for (const m of body.matchAll(
     /<!-- orbit:((?:definition|passage)-[\w-]+) -->([\s\S]*?)<!-- \/orbit:\1 -->/g,
   )) {
-    if (found.has(m[1])) throw Error("Duplicate vocabulary section");
+    if (found.has(m[1]))
+      throw Error(
+        "This vocabulary note has duplicate sections. Check the Literature import.",
+      );
     found.set(m[1], decode(m[2].trim()));
   }
   return found;
@@ -254,7 +263,7 @@ export interface Meaning {
 export async function vocabulary(base: Item, fm: Fields, body: string) {
   const account = accountOf(fm);
   if (!Array.isArray(fm.bo_entries) || !fm.bo_entries.length)
-    throw Error("Missing vocabulary entries");
+    throw Error("This word note has no saved meanings.");
   const parts = regions(body),
     out: Meaning[] = [];
   for (const entry of fm.bo_entries) {
@@ -269,7 +278,9 @@ export async function vocabulary(base: Item, fm: Fields, body: string) {
       typeof e.word !== "string" ||
       typeof e.defined !== "boolean"
     )
-      throw Error("Check vocabulary entry");
+      throw Error(
+        "PACER could not read a meaning. Check the Literature import.",
+      );
     const id = "word:" + encodeURIComponent(account) + ":" + e.id;
     const a = parts.get("definition-" + e.id) ?? "";
     const state =
@@ -281,8 +292,10 @@ export async function vocabulary(base: Item, fm: Fields, body: string) {
             ? "missing"
             : "ready";
     if (state === "ready" && (!a || a.startsWith("_No definition yet._")))
-      throw Error("Missing definition section");
-    const language = e.language || "Unknown";
+      throw Error(
+        "The word note is missing a saved definition. Check the Literature import.",
+      );
+    const language = e.language || "Unknown language";
     const context: string[] = [];
     let hint = "";
     if (state === "ready")

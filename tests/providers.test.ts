@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { allowed, local, endpoints, payload } from "../src/providers";
+import {
+  allowed,
+  local,
+  endpoints,
+  payload,
+  scopes,
+  suggestedFlashcard,
+} from "../src/providers";
 const p = {
   name: "Ollama",
   endpoint: endpoints.Ollama,
@@ -54,4 +61,30 @@ test("all provider payloads keep keys out of URLs and prompts", () => {
     assert.ok(!(req.url + req.body).includes("dummy-secret"));
     assert.match(JSON.stringify(req.headers), /dummy-secret/);
   }
+});
+test("saved scope indices describe what accompanies a request", () => {
+  assert.equal(scopes[0], "Text only");
+  assert.equal(scopes[1], "Text and current item");
+  assert.match(scopes[2], /current item and linked notes/);
+  assert.match(scopes[3], /current item and search results/);
+  assert.throws(
+    () => payload({ ...p, endpoint: "invalid" }, "", ""),
+    /full endpoint URL/,
+  );
+});
+test("only complete flashcard suggestions can open the editor", () => {
+  const card = { question: "What is recall?", answer: "Retrieving a memory." };
+  const response = JSON.stringify(card);
+  assert.deepEqual(suggestedFlashcard(response), card);
+  assert.deepEqual(
+    suggestedFlashcard("```json\n" + response + "\n```\n"),
+    card,
+  );
+  for (const s of [
+    "plain text",
+    "null",
+    "{}",
+    '{"question":"Q","answer":"  "}',
+  ])
+    assert.equal(suggestedFlashcard(s), undefined);
 });

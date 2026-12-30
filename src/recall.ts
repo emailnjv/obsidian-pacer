@@ -10,7 +10,7 @@ import {
   type Item,
 } from "./core";
 import type Pacer from "./main";
-import { button, dialog, el, input, link, select } from "./ui";
+import { button, dialog, el, link, select } from "./ui";
 
 const folder = root + "/Flashcards/";
 export async function cards(
@@ -81,26 +81,43 @@ export function compose(
 ) {
   const m = dialog(p.app, "Create flashcard");
   const page = m.contentEl;
-  const mode = select(page, "Style", ["Question and answer", "Cloze"]);
-  const q = input(
-    page,
-    "Question or complete cloze sentence",
-    question || selection,
-    true,
-  );
-  const a = input(page, "Answer or exact words to hide", answer, true);
-  const preview = el(page, "p");
+  const mode = select(page, "Flashcard format", [
+    "Question and answer",
+    "Fill in the blank (cloze)",
+  ]);
+  const cardField = (value: string) => {
+    const label = el(page, "label");
+    const caption = el(label, "span");
+    const field = el(label, "textarea");
+    field.required = true;
+    field.value = value;
+    return { caption, field };
+  };
+  const { caption: questionLabel, field: q } = cardField(question || selection);
+  const { caption: answerLabel, field: a } = cardField(answer);
+  const hint = el(page, "small");
+  el(page, "h3", "Question preview");
+  const preview = el(page, "p", "", "pacer-preview");
   const update = () => {
+    const fill = mode.selectedIndex === 1;
+    questionLabel.textContent = fill ? "Complete sentence" : "Question";
+    answerLabel.textContent = fill ? "Exact words to hide" : "Answer";
+    hint.textContent = fill
+      ? "Every exact match will be hidden. Leave enough context to recall the missing words."
+      : "Ask one question you can answer from memory.";
+    const front =
+      fill && a.value.trim() ? q.value.replaceAll(a.value, "[…]") : q.value;
     preview.textContent =
-      mode.selectedIndex && a.value
-        ? q.value.replaceAll(a.value, "[…]")
-        : q.value;
+      front.trim().replace(/\s+/g, " ") ||
+      (fill
+        ? "Enter a sentence to preview it."
+        : "Enter a question to preview it.");
   };
   mode.onchange = q.oninput = a.oninput = update;
   update();
   button(
     page,
-    "Save card",
+    "Save flashcard",
     async () => {
       const content = block(
         crypto.randomUUID(),
@@ -110,7 +127,10 @@ export function compose(
         i.passage,
       );
       const source = p.store.file(i.path);
-      if (!source) throw Error("Open the source note first.");
+      if (!source)
+        throw Error(
+          "The source note is unavailable. Check its location and try again.",
+        );
       await rememberPassage(p, i);
       const existing = p.store.vault
         .getMarkdownFiles()
@@ -131,7 +151,7 @@ export function compose(
       const header = "Source: [[" + i.path.slice(0, -3) + "]]\n";
       await p.store.write(path, (existing ? "" : header) + content, !!existing);
       m.close();
-      new Notice("Card saved");
+      new Notice("Flashcard saved.");
       if (!p.focus) p.refresh();
     },
     true,
@@ -142,9 +162,10 @@ export function recall(p: Pacer, page: HTMLElement, i: Item) {
   el(
     page,
     "p",
-    i.word ? i.word.hint || "Recall this meaning." : c.q,
+    i.word ? "What does this word mean here?" : c.q,
     "pacer-prompt",
   );
+  if (i.word?.hint) el(page, "p", "Source · " + i.word.hint);
   const reveal = button(
     page,
     "Reveal answer",
@@ -155,6 +176,11 @@ export function recall(p: Pacer, page: HTMLElement, i: Item) {
       el(page, "p", current.card.a, "pacer-panel");
       for (const passage of current.word?.context ?? [])
         el(page, "p", passage, "pacer-preview");
+      el(
+        page,
+        "p",
+        "Choose Again if you missed it. If you remembered it, choose Hard, Good or Easy based on the effort it took.",
+      );
       const row = el(page, "div");
       ratings.forEach((r, n) =>
         button(
@@ -173,7 +199,11 @@ export function recall(p: Pacer, page: HTMLElement, i: Item) {
         if (current.url) link(page, "Open in BookOrbit", current.url);
         return;
       }
-      if (current.path && current.notice !== "Original passage unavailable") {
+      if (
+        current.guide === undefined &&
+        current.path &&
+        current.notice !== "Original passage unavailable"
+      ) {
         button(page, "Preview source", async () => {
           const m = dialog(p.app, i.title);
           const fresh = await p.check(i);
@@ -181,7 +211,11 @@ export function recall(p: Pacer, page: HTMLElement, i: Item) {
         });
         button(page, "Open source", () => p.source(current));
       }
-      button(page, "Edit companion", () => p.source({ ...i, path: c.file }));
+      button(
+        page,
+        i.guide === undefined ? "Open flashcard note" : "Open guide",
+        () => p.source({ ...i, path: c.file }),
+      );
       if (i.url) link(page, "Open in BookOrbit", i.url);
     },
     true,

@@ -43,7 +43,9 @@ export function decisionRows(md: string) {
         (row.to === "dismiss" && row.from.startsWith("suggestion:"))
       )
     )
-      throw Error("Invalid mapping");
+      throw Error(
+        "PACER could not read a saved decision. Compare the file with a backup.",
+      );
     records.push(row);
   }
   return records;

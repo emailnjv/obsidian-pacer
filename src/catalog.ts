@@ -144,7 +144,10 @@ export class Catalog {
       if (!permitted(path, item.tags, c)) return {};
       const raw = await store.read(path),
         { fm, body } = split(raw, store.codec);
-      if (fm.bo_kind !== meta.bo_kind) throw Error("Properties changing");
+      if (fm.bo_kind !== meta.bo_kind)
+        throw Error(
+          "Note properties changed during indexing. Rebuild the learning index.",
+        );
       if (
         fm.bo_kind === "collection" &&
         (fm.bo_active != null || /<!-- bo-(live|archive)-/.test(body))
@@ -167,7 +170,9 @@ export class Catalog {
     if (item.book) {
       const raw = await store.read(path);
       if (/<!-- bo-(live|archive)-/.test(raw))
-        throw Error("Missing collection properties");
+        throw Error(
+          "This highlight collection is missing its Literature properties.",
+        );
       const result = await reconcile(
         item,
         raw,
@@ -199,7 +204,7 @@ export class Catalog {
       const token = this.generation;
       this.latest = this.scan(c, token)
         .then((snapshot): Snapshot | Promise<Snapshot> => {
-          if (token <= this.cancelled) throw Error("Indexing cancelled");
+          if (token <= this.cancelled) throw Error("Indexing cancelled.");
           return token === this.generation && snapshot ? snapshot : this.get(c);
         })
         .catch((e) => {
@@ -227,7 +232,9 @@ export class Catalog {
             problem:
               path +
               " · " +
-              (e instanceof Error ? e.message : "Unreadable file"),
+              (e instanceof Error
+                ? e.message
+                : "PACER could not read this file."),
           };
         }
         if (token !== this.generation) return;
@@ -236,7 +243,7 @@ export class Catalog {
       }
       all.push(cached.data);
       if (++count % 150 === 0 && !cachedBefore) {
-        this.progress = count + " / " + files.length;
+        this.progress = count + " of " + files.length;
         await tick();
         if (token !== this.generation) return;
       }
@@ -266,7 +273,10 @@ export class Catalog {
         const slot = data.quote ? "quote" : "passage";
         const pair = reading.get(i.id) ?? {};
         if (pair[slot]) {
-          errors.push("Conflicting identity · " + i.path);
+          errors.push(
+            i.path +
+              " · More than one note uses this highlight ID. Check for duplicate imports.",
+          );
           pair.duplicate = true;
         }
         pair[slot] = i;
@@ -279,7 +289,10 @@ export class Catalog {
           previous = meanings.get(id);
         if (previous) {
           duplicates.add(id);
-          errors.push("Duplicate meaning · " + w.item.path);
+          errors.push(
+            w.item.path +
+              " · Several entries share this meaning ID. Check the vocabulary import.",
+          );
         }
         if (
           !previous ||
@@ -308,7 +321,10 @@ export class Catalog {
     }
     const history = await this.store.history();
     for (const path of this.store.problems)
-      errors.push("Invalid review row · " + path);
+      errors.push(
+        path +
+          " · PACER skipped an unreadable review entry. Compare this log with a backup.",
+      );
     const mapping = migration(
       notes,
       all.flatMap((p) => p.legacy ?? []),
@@ -330,7 +346,10 @@ export class Catalog {
             previous.state === "archived" &&
             state === "ready"))
       ) {
-        errors.push("Older vocabulary data · " + item.path);
+        errors.push(
+          item.path +
+            " · PACER skipped an outdated meaning. Check the latest Literature sync.",
+        );
         continue;
       }
       if (
@@ -344,7 +363,10 @@ export class Catalog {
       if (duplicates.has(id)) continue;
       if (state === "missing") missing.push(item);
       else if (state === "waiting")
-        errors.push("Waiting for a refreshed definition · " + item.title);
+        errors.push(
+          item.title +
+            " · Waiting for Literature to sync the latest definition.",
+        );
       else if (state === "ready") {
         const log = events.get(id) ?? [];
         const changed = log.filter((e) => e.grade).at(-1)?.revision;
@@ -352,7 +374,7 @@ export class Catalog {
           ...item,
           notice:
             changed && changed !== item.revision
-              ? "Definition changed"
+              ? "The definition has changed since your last review."
               : undefined,
           card: { ...item.card!, ...schedule(id, log) },
         });
@@ -376,8 +398,8 @@ export class Catalog {
       const found = sources.get(r.source) ?? [];
       if (found.length !== 1) {
         i.notice = found.length
-          ? "Ambiguous work source"
-          : "Work source unavailable";
+          ? "Several Workday notes match this insight."
+          : "The Workday note is unavailable.";
         continue;
       }
       const source = found[0];
@@ -391,7 +413,8 @@ export class Catalog {
           (await candidate(source.source, r.section, text)).excerpt !==
             r.excerpt
         )
-          i.notice = "Work source changed";
+          i.notice =
+            "The Workday excerpt has changed. Your saved excerpt is unchanged.";
       }
     }
     const inbox = [
@@ -407,7 +430,9 @@ export class Catalog {
     const byId = new Map<string, Item>();
     for (const i of notes) {
       if (byId.has(i.id)) {
-        errors.push("Duplicate review target · " + i.path);
+        errors.push(
+          i.path + " · Several items share a review ID. PACER skipped them.",
+        );
         duplicates.add(i.id);
       }
       byId.set(i.id, i);
@@ -415,7 +440,7 @@ export class Catalog {
     for (const id of duplicates) byId.delete(id);
     for (const i of byId.values())
       if ((i.reading?.conflicts?.length ?? 0) > 1)
-        i.notice = [i.notice, "Conflicting classifications"]
+        i.notice = [i.notice, "Conflicting PACER types"]
           .filter(Boolean)
           .join(" · ");
     return {

@@ -30,7 +30,9 @@ export function schedule(id: string, h: EventRow[]) {
 }
 export function cloze(text: string, word: string) {
   if (!word.trim() || !text.includes(word))
-    throw Error("Enter the exact words to hide.");
+    throw Error(
+      "Copy the exact words to hide from the sentence, including capitalization.",
+    );
 
   return text.replaceAll(word, "[…]");
 }
@@ -41,7 +43,7 @@ export function block(
   url?: string,
   passage?: string,
 ) {
-  if (!q.trim() || !a.trim()) throw Error("Enter both a prompt and answer.");
+  if (!q.trim() || !a.trim()) throw Error("Enter a question and an answer.");
   const line = (x: string) => x.trim().replace(/\s+/g, " ");
 
   return [

@@ -6,16 +6,24 @@ export const types = [
   "Reference",
 ] as const;
 export type Kind = (typeof types)[number];
+export const typeUses: Record<Kind, string> = {
+  Procedural: "Follow a sequence of steps.",
+  Analogous: "Use a comparison to explain an idea.",
+  Conceptual: "Explain how or why something works.",
+  Evidence: "Support or challenge a claim.",
+  Reference: "Look up a detail when you need it.",
+};
 export const exercises: Record<Kind, string> = {
   Procedural:
-    "Walk through the steps from memory. | Try the procedure on a new example.",
+    "Can you list the steps from memory? | How would you use these steps in a new situation?",
   Analogous:
-    "Explain the analogy. | Where does the comparison break down? | Invent a second analogy.",
+    "What do the two things have in common? | Where does the comparison break down? | What other comparison would help explain this?",
   Conceptual:
-    "Explain this in your own words. | Reconstruct the model from memory.",
-  Evidence: "What claim does this support? | How strong is this evidence?",
+    "How would you explain it in your own words? | What would change if one assumption were wrong?",
+  Evidence:
+    "Which claim does this support or challenge? | What limits the conclusions you can draw?",
   Reference:
-    "Read or recall the main point. | Connect this to another note. | Extract one idea worth remembering.",
+    "When would you look up this detail? | Where could you check it? | Which detail would be useful to remember?",
 };
 export const stages = [
   "Fleeting",
@@ -175,11 +183,11 @@ export function interval(i: Item, c: Config) {
 export function prompt(i: Item, c: Config, n: number) {
   const stage =
     [
-      "Clarify the thought and decide what to keep.",
-      "Extract an idea from the source.",
-      "Test this against a related idea.",
-      "Apply it to a current problem.",
-      "Identify a missing relationship.",
+      "Choose one thought worth keeping.",
+      "Pick one idea from this source.",
+      "Consider how this idea fits with a related note.",
+      "Think of a problem in this project.",
+      "Pick one idea that needs a clearer link.",
     ][i.stage] ?? "What would make this useful?";
   if (i.guide !== undefined) return i.text;
   const options = i.kind

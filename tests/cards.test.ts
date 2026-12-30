@@ -32,3 +32,8 @@ test("editable Markdown preserves identity", () => {
     ],
   );
 });
+test("a cloze hides every exact match and explains missing fields", () => {
+  assert.equal(cloze("Tea or tea or tea?", "tea"), "Tea or […] or […]?");
+  assert.throws(() => cloze("Tea", "tea"), /exact words.*capitalization/);
+  assert.throws(() => block("one", "Question", " "), /question and an answer/);
+});

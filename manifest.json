@@ -1,7 +1,7 @@
 {
   "id": "pacer",
   "name": "PACER",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "minAppVersion": "1.11.4",
   "description": "Review notes, BookOrbit highlights, vocabulary and approved Workday insights with PACER.",
   "author": "PACER contributors",

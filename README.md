@@ -2,7 +2,7 @@
 
 PACER helps you decide what to do with the notes, highlights and vocabulary in your vault. A **PACER type** describes how you plan to use an idea. Its **stage** describes where it fits in your notes. For example, a study result can be Evidence in a Literature note. During review, ask which claim it supports and what limits that claim.
 
-Version 0.7.0 is a local preview for Obsidian 1.11.4 or later.
+Version 0.7.1 is a preview for Obsidian 1.11.4 or later.
 
 ## Choose which meanings to practise
 

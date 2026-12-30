@@ -1,5 +1,11 @@
 # Development milestones
 
+## 0.7.1 preview · 2026-12-30
+
+- Schedule each meaning independently, including domain concepts imported from Terms.
+- Filter by domain and practise selected meanings or all matches. Pause individual cards without losing their history.
+- Share daily practice totals with Workday while keeping grades and schedules in the vault.
+
 ## 0.7.0 preview
 
 - Revised all 15 handbook guides, review prompts, buttons and settings. The review screen explains what happens to a draft and how each scheduling choice works. Earlier sessions, review logs and guide paths remain compatible.

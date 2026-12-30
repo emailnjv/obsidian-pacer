@@ -12,6 +12,25 @@ import type Pacer from "./main";
 import { types, type Item } from "./core";
 import { classify } from "./develop";
 import { compose } from "./recall";
+import type { Snapshot } from "./catalog";
+
+function permittedContext(p: Pacer, c: Provider, state: Snapshot) {
+  const byPath = new Map(
+    state.notes.filter((i) => i.insight).map((i) => [i.path, i.insight!]),
+  );
+  return (item: Item) => {
+    const cache = p.app.metadataCache.getCache(item.path);
+    if (!cache || !allowed(item, c)) return false;
+    if (!cache.frontmatter?.pacer_insight) return true;
+    const path = byPath.get(item.path)?.path;
+    const file = path && p.store.file(path);
+    return (
+      !!file &&
+      !!p.app.metadataCache.getFileCache(file) &&
+      allowed(p.store.describe(file, p.c), c)
+    );
+  };
+}
 
 const storage = "pacer-providers";
 const secret = (name: string) =>
@@ -136,8 +155,7 @@ export function assist(p: Pacer, i: Item, draft = "") {
     const n = scope.selectedIndex;
     const action = task.selectedIndex;
     const file = p.store.file(i.path);
-    const ok = (item: Item) =>
-      allowed(item, c) && !!p.app.metadataCache.getCache(item.path);
+    const ok = permittedContext(p, c, await p.catalog.get(p.c));
     if (!file || !ok(p.store.describe(file, p.c)) || n > c.scope)
       throw Error("Source excluded or unavailable.");
     const sources = [file.path];
@@ -179,9 +197,10 @@ export function assist(p: Pacer, i: Item, draft = "") {
       async () => {
         if (JSON.stringify(profiles(p)[c.name]) !== JSON.stringify(c))
           throw Error("Provider changed. Reopen the preview.");
+        const authorized = permittedContext(p, c, await p.catalog.get(p.c));
         for (const path of sources) {
           const current = p.store.file(path);
-          if (!current || !ok(p.store.describe(current, p.c)))
+          if (!current || !authorized(p.store.describe(current, p.c)))
             throw Error("Source access changed. Reopen the preview.");
         }
         const request = payload(

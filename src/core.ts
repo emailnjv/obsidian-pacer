@@ -30,7 +30,13 @@ export const root = "8 - Pacer",
 export const defaults = {
   enrolled: [] as string[],
   minutes: 20,
-  weights: [35, 20, 20, 10, 10, 5],
+  weights: [35, 20, 20, 10, 10, 5, 15],
+  discovery: {
+    daily: "Notes",
+    meeting: "Discussion, Decisions, DoodleNote",
+    ticket: "Notes",
+    sprint: "Retrospective",
+  },
   sections: ["Rediscover", "BookOrbit", "Slip-box", "Progress"],
   paths: folders,
   include: "",
@@ -59,6 +65,30 @@ export interface Item {
   unmatched?: number;
   guide?: number;
   passage?: string;
+  reading?: {
+    account: string;
+    source: string;
+    annotation: number;
+    collection?: string;
+    medium?: "book" | "article";
+    original?: string;
+    quote?: string;
+    companion?: string;
+    earlier?: string[];
+    conflicts?: Kind[];
+  };
+  insight?: {
+    source: string;
+    excerpt: string;
+    anchor: string;
+    section: string;
+    path?: string;
+    original: string;
+  };
+  word?: { language: string; hint: string; context: string[] };
+  notice?: string;
+  revision?: string;
+  modified?: number;
   card?: {
     q: string;
     a: string;
@@ -130,7 +160,9 @@ export interface EventRow {
   target: string;
   action: string;
   until?: number;
+  interval?: number;
   round?: string;
+  revision?: string;
   grade?: 1 | 2 | 3 | 4;
 }
 export const day = 86400000;
@@ -163,14 +195,43 @@ export function score(i: Item, history: EventRow[], c: Config, now: number) {
   const prev = history.filter((e) => e.target === i.id && !e.grade).at(-1);
   if (!prev) return 1;
   const wait =
-    interval(i, c) *
+    (prev.interval ?? interval(i, c)) *
     (prev.action === "Sooner" ? 0.25 : prev.action === "Less often" ? 2 : 1);
 
   return (now - prev.at) / wait;
 }
 export function due(i: Item, h: EventRow[], c: Config, now: number, boost = 1) {
   const last = h.filter((e) => e.target === i.id && !e.grade).at(-1);
+  if (
+    h.some(
+      (e) => e.target === i.id && e.action === "Snooze" && (e.until ?? 0) > now,
+    )
+  )
+    return false;
   if (last?.action === "Snooze") return now >= (last.until ?? 0);
 
   return !last || score(i, h, c, now) * boost >= 1;
+}
+
+export function byTarget(h: EventRow[]) {
+  const groups = new Map<string, EventRow[]>();
+  for (const row of h) {
+    const group = groups.get(row.target) ?? [];
+    group.push(row);
+    groups.set(row.target, group);
+  }
+  return groups;
+}
+export function settings(value?: Partial<Config>): Config {
+  const c = { ...structuredClone(defaults), ...value };
+  c.weights = defaults.weights.map((fallback, n) => c.weights[n] ?? fallback);
+  c.discovery = { ...defaults.discovery, ...c.discovery };
+  return c;
+}
+export function permitted(path: string, tags: string[], c: Config) {
+  return (
+    c.overrides[path] !== false &&
+    !hasTag(tags, c.block) &&
+    !list(c.exclude).some((d) => d !== "3 - Permanent/Daily" && under(path, d))
+  );
 }

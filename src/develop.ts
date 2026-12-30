@@ -3,7 +3,6 @@ import {
   annotationMatches,
   passages,
   type Annotation,
-  connectionCount,
   learningPath,
   reconcile,
   records,
@@ -11,25 +10,8 @@ import {
 import { types, safe, type Item, type Kind } from "./core";
 import { button, dialog, el, input, select } from "./ui";
 import type Pacer from "./main";
+import { saveLearning } from "./writing";
 
-export async function expand(p: Pacer, notes: Item[]) {
-  const all = [...notes];
-  for (const i of notes) {
-    if (i.stage === 2)
-      i.connections = connectionCount(await p.store.read(i.path));
-    if (!i.book) continue;
-    const md = await p.store.read(learningPath(i.book));
-    const { items, missing } = await reconcile(
-      i,
-      await p.store.read(i.path),
-      md,
-    );
-    i.unmatched = missing.length;
-    all.push(...items);
-  }
-
-  return [...new Map(all.map((i) => [i.id, i])).values()];
-}
 const wiki = (path: string) => "[[" + path.replace(/\.md$/, "") + "]]";
 export async function rememberPassage(
   p: Pacer,
@@ -37,7 +19,10 @@ export async function rememberPassage(
   kind?: Kind,
   reflection = "",
   relink = false,
+  connection = false,
 ) {
+  if (i.reading || i.insight)
+    return saveLearning(p, i, kind, reflection, connection);
   if (!i.passage || !i.book) return;
   const path = learningPath(i.book);
   const f = p.store.file(path);
@@ -113,13 +98,22 @@ export async function resolveBook(p: Pacer, i: Item) {
 }
 export function classify(p: Pacer, i: Item, suggestion?: string) {
   const m = dialog(p.app, "Choose PACER type");
+  const conflicts = i.reading?.conflicts ?? [];
+  if (conflicts.length > 1)
+    el(
+      m.contentEl,
+      "p",
+      "Earlier types include " +
+        conflicts.join(" and ") +
+        ". Choose the type to use here. Earlier records stay intact.",
+    );
   const choice = select(m.contentEl, i.title, types, suggestion || i.kind);
   button(
     m.contentEl,
     "Confirm classification",
     async () => {
       const kind = choice.value as Kind;
-      if (i.passage) await rememberPassage(p, i, kind);
+      if (i.passage || i.insight) await rememberPassage(p, i, kind);
       else {
         const f = p.store.file(i.path);
         if (!f) throw Error("Missing source");
@@ -170,7 +164,17 @@ export function develop(p: Pacer, i: Item, draft: string, connect = false) {
   list.id = id;
   related.setAttribute("list", id);
   const choices = p.store.index(p.c).filter((x) => x.path !== i.path);
-  for (const n of choices) el(list, "option").value = n.path;
+  const suggest = () => {
+    const term = related.value.toLowerCase();
+    list.replaceChildren();
+    for (const n of choices)
+      if (n.path.toLowerCase().includes(term)) {
+        el(list, "option").value = n.path;
+        if (list.children.length === 50) break;
+      }
+  };
+  related.oninput = suggest;
+  suggest();
   const why = input(box, "Why are these ideas related?");
   const question = !connect ? input(box, "What remains unanswered?") : null;
   button(
@@ -184,7 +188,8 @@ export function develop(p: Pacer, i: Item, draft: string, connect = false) {
         : "";
       if (connect) {
         if (!ref) throw Error("Choose a related note");
-        if (i.passage) await rememberPassage(p, i, undefined, "- see:: " + ref);
+        if (i.passage || i.insight)
+          await rememberPassage(p, i, undefined, "- see:: " + ref, false, true);
         else {
           const f = p.store.file(i.path);
           if (!f) throw Error("Missing source");
@@ -225,8 +230,22 @@ export function develop(p: Pacer, i: Item, draft: string, connect = false) {
           .replace(/^- see::.*/m, () => "- see:: " + ref)
           .replace(/^- question::.*/m, () => "- question:: " + question!.value);
         await p.store.write(path, "---\n" + stringifyYaml(fm) + "---\n" + body);
-        if (i.passage)
-          await rememberPassage(p, i, undefined, "- see:: " + wiki(path));
+        if (i.passage || i.insight) {
+          try {
+            await rememberPassage(
+              p,
+              i,
+              undefined,
+              "- see:: " + wiki(path),
+              false,
+              true,
+            );
+          } catch {
+            new Notice(
+              "Permanent note saved. Open its source to add the connection manually.",
+            );
+          }
+        }
       }
       m.close();
       new Notice("Saved");
@@ -323,7 +342,16 @@ async function checkAnnotations(p: Pacer, i: Item, box: HTMLElement) {
       page < (response.json.totalPages ?? Infinity);
     page++;
   }
-  const local = passages(await p.store.read(i.path));
+  const local = i.reading
+    ? (await p.catalog.get(p.c)).notes
+        .filter(
+          (n) =>
+            n.reading?.account === i.reading?.account &&
+            n.book === i.book &&
+            n.reading?.original,
+        )
+        .map((n) => ({ text: n.reading!.original! }))
+    : passages(await p.store.read(i.path));
   const matched = local.filter(
     (part) => annotationMatches(i.book!, part.text, items).length === 1,
   );
@@ -336,7 +364,11 @@ async function checkAnnotations(p: Pacer, i: Item, box: HTMLElement) {
       " synced passages have one exact server match. Local notes remain unchanged.",
   );
   if (i.passage) {
-    const matches = annotationMatches(i.book, i.text, items);
+    const matches = annotationMatches(
+      i.book,
+      i.reading?.original ?? i.text,
+      items,
+    );
     el(
       box,
       "p",

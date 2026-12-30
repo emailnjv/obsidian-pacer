@@ -77,3 +77,22 @@ export function link(p: HTMLElement, label: string, url: string) {
   a.target = "_blank";
   a.rel = "noreferrer noopener";
 }
+
+export function pages<T>(
+  box: HTMLElement,
+  items: T[],
+  render: (row: T) => void,
+) {
+  let n = 0;
+  const more = () => {
+    for (const item of items.slice(n, n + 15)) render(item);
+    n += 15;
+    if (n < items.length) {
+      const b = button(box, "Show more", () => {
+        b.remove();
+        more();
+      });
+    }
+  };
+  more();
+}

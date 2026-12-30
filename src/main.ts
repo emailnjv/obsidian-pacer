@@ -7,6 +7,8 @@ import {
 } from "obsidian";
 import {
   defaults,
+  settings,
+  interval,
   root,
   under,
   prompt,
@@ -16,6 +18,15 @@ import {
   type Item,
   type EventRow,
 } from "./core";
+import { Catalog } from "./catalog";
+import { destination } from "./workday";
+import {
+  preview,
+  discoverySettings,
+  originActions,
+  rebuild,
+  sendSelection,
+} from "./integration-ui";
 import { Store } from "./store";
 import { button, dialog, el, error, input, link, select } from "./ui";
 
@@ -23,7 +34,6 @@ import { cards, compose, recall } from "./recall";
 import { customize, dashboard } from "./dashboard";
 import { plan } from "./plan";
 import {
-  expand,
   rememberPassage,
   classify,
   develop,
@@ -31,22 +41,48 @@ import {
   bookSettings,
 } from "./develop";
 import { assist, configure } from "./assistant";
-import { enrolled, help, practice, install } from "./handbook";
+import { activities, enrolled, help, practice, install } from "./handbook";
 import { guidePath, guides } from "./guides";
 const home = "pacer-home",
   side = "pacer-context";
-type Session = { queue: Item[]; at: number; draft: string };
+type Reference = Pick<Item, "id" | "path" | "mode" | "guide">;
+type Session = { queue: Reference[]; at: number; draft: string };
 export default class Pacer extends Plugin {
   c: Config = structuredClone(defaults);
   store!: Store;
+  catalog!: Catalog;
+  saving = new Set<string>();
+  private redraw?: number;
   session?: Session;
   focus = false;
   private writing = false;
 
   async onload() {
-    this.c = { ...this.c, ...(await this.loadData()) };
+    this.c = settings((await this.loadData()) ?? {});
     this.store = new Store(this.app);
+    this.catalog = new Catalog(this.store);
     this.session = this.app.loadLocalStorage("pacer-session") ?? undefined;
+    if (this.session) this.remember();
+    this.addCommand({
+      id: "send-work",
+      name: "Send selection to PACER",
+      editorCallback: (editor, ctx) => {
+        if (ctx.file)
+          void sendSelection(this, ctx.file, editor.getSelection()).catch(
+            error,
+          );
+      },
+    });
+    this.addCommand({
+      id: "preview-upgrade",
+      name: "Preview upgrade matches",
+      callback: () => void preview(this).catch(error),
+    });
+    this.addCommand({
+      id: "rebuild",
+      name: "Rebuild learning index",
+      callback: () => void rebuild(this).catch(error),
+    });
     this.registerView(home, (l) => new View(l, this, false));
     this.registerView(side, (l) => new View(l, this, true));
     this.addRibbonIcon("layers", "Open PACER", () => this.open());
@@ -87,12 +123,24 @@ export default class Pacer extends Plugin {
       id: "ask",
       name: "AI assistance for selection",
       editorCallback: (editor, ctx) => {
-        if (ctx.file)
-          assist(
-            this,
-            this.store.describe(ctx.file, this.c),
-            editor.getSelection(),
-          );
+        const file = ctx.file;
+        const selection = editor.getSelection();
+        if (file)
+          void this.catalog
+            .get(this.c)
+            .then((data) => {
+              const item = data.notes.find(
+                (n) =>
+                  n.path === file.path &&
+                  (n.insight || n.reading?.quote !== undefined),
+              );
+              assist(
+                this,
+                item ?? this.store.describe(file, this.c),
+                selection,
+              );
+            })
+            .catch(error);
       },
     });
     this.registerMarkdownCodeBlockProcessor(
@@ -111,10 +159,12 @@ export default class Pacer extends Plugin {
     this.addSettingTab(new Preferences(this));
     this.registerEvent(
       this.app.vault.on("rename", (file, old) => {
+        this.changed(old);
+        this.changed(file.path);
         if (this.session) {
           for (const i of this.session.queue) {
             if (i.path === old) i.path = file.path;
-            if (i.card?.file === old) i.card.file = file.path;
+            if (i.id === old) i.id = file.path;
           }
           this.remember();
         }
@@ -126,13 +176,38 @@ export default class Pacer extends Plugin {
       }),
     );
     this.registerEvent(
+      this.app.metadataCache.on("changed", (f) => this.changed(f.path)),
+    );
+    this.registerEvent(
+      this.app.vault.on("create", (f) => this.changed(f.path)),
+    );
+    this.registerEvent(
+      this.app.vault.on("modify", (f) => this.changed(f.path)),
+    );
+    this.registerEvent(
+      this.app.vault.on("delete", (f) => this.changed(f.path)),
+    );
+    this.register(() => {
+      window.clearTimeout(this.redraw);
+      this.catalog.cancel();
+    });
+    this.registerEvent(
       this.app.metadataCache.on("resolved", () => {
+        this.catalog.metadataReady();
         if (!this.focus) this.refresh();
       }),
     );
     this.registerEvent(
       this.app.workspace.on("file-open", () => this.refresh(true)),
     );
+  }
+  changed(path: string) {
+    this.catalog.invalidate(path);
+    window.clearTimeout(this.redraw);
+    this.redraw = window.setTimeout(() => {
+      this.refresh(false, true);
+      this.refresh(true);
+    }, 400);
   }
   async open(bar = false) {
     const w = this.app.workspace;
@@ -147,15 +222,110 @@ export default class Pacer extends Plugin {
     this.refresh(bar);
   }
   remember() {
-    this.app.saveLocalStorage("pacer-session", this.session ?? null);
+    const s = this.session;
+    this.app.saveLocalStorage(
+      "pacer-session",
+      s
+        ? {
+            ...s,
+            queue: s.queue.map(({ id, path, mode, guide }) => ({
+              id,
+              path,
+              mode,
+              guide,
+            })),
+          }
+        : null,
+    );
   }
-  refresh(bar = false) {
+  refresh(bar = false, background = false) {
     for (const l of this.app.workspace.getLeavesOfType(bar ? side : home)) {
-      if (l.view instanceof View) void l.view.draw().catch(error);
+      if (l.view instanceof View) void l.view.draw(background).catch(error);
     }
   }
-  async notes() {
-    return expand(this, this.store.index(this.c));
+  private cached?: ReturnType<Pacer["prepare"]>;
+  private currentData?: ReturnType<Catalog["get"]>;
+  private settingsKey = "";
+  async prepare() {
+    const data = await this.catalog.get(this.c);
+    const tasks = enrolled(this, data.history);
+    const deck = [
+      ...(await cards(
+        this,
+        data.notes,
+        data.history,
+        data.aliases,
+        data.events,
+      )),
+      ...tasks.filter((i) => i.card),
+    ];
+    const index = new Map(
+      [...data.notes, ...data.words, ...deck, ...tasks].map((i) => [i.id, i]),
+    );
+    return { data, deck, tasks, index };
+  }
+  prepared() {
+    const current = this.catalog.get(this.c),
+      key = JSON.stringify(this.c.enrolled);
+    if (
+      !this.cached ||
+      this.currentData !== current ||
+      this.settingsKey !== key
+    ) {
+      this.currentData = current;
+      this.settingsKey = key;
+      this.cached = this.prepare().catch((e) => {
+        this.cached = undefined;
+        throw e;
+      });
+    }
+    return this.cached;
+  }
+  async library() {
+    const { data, deck, tasks } = await this.prepared();
+    return {
+      data,
+      deck,
+      ...plan(
+        [...data.notes, ...tasks.filter((i) => !i.card)],
+        deck,
+        data.history,
+        this.c,
+        Date.now(),
+        data.words,
+        data.events,
+      ),
+    };
+  }
+  async resolve(ref: Reference) {
+    const { index, data } = await this.prepared();
+    const id = data.aliases.get(ref.id) ?? ref.id;
+    const i =
+      index.get(id) ??
+      (ref.guide !== undefined
+        ? activities(ref.guide, data.history).find((i) => i.id === id)
+        : undefined);
+    if (!i || (i.guide !== undefined && !this.store.file(i.path))) return;
+    return { ...i, mode: ref.mode };
+  }
+  async check(i: Item) {
+    const current = await this.resolve(i);
+    if (
+      !current ||
+      current.id !== i.id ||
+      current.path !== i.path ||
+      current.modified !== i.modified ||
+      current.revision !== i.revision ||
+      current.card?.round !== i.card?.round ||
+      current.card?.a !== i.card?.a ||
+      current.card?.q !== i.card?.q ||
+      current.text !== i.text
+    ) {
+      this.refresh();
+      new Notice("Source or schedule changed. Check the refreshed review.");
+      return;
+    }
+    return current;
   }
   async start(queue?: Item[]) {
     if (this.session && !queue) {
@@ -167,38 +337,53 @@ export default class Pacer extends Plugin {
       new Notice("Finish or end the current session first.");
       return;
     }
-    if (!queue) {
-      const h = await this.store.history();
-      const now = Date.now();
-      const notes = await this.notes();
-      const tasks = enrolled(this, h);
-      queue = plan(
-        [...notes, ...tasks.filter((i) => !i.card)],
-        [...(await cards(this, notes, h)), ...tasks.filter((i) => i.card)],
-        h,
-        this.c,
-        now,
-      ).queue;
-    }
+    if (!queue) queue = (await this.library()).queue;
     if (!queue.length) {
       new Notice("Nothing due in this activity.");
       return;
     }
-    this.session = { queue, at: 0, draft: "" };
+    this.session = {
+      queue: queue.map(({ id, path, mode, guide }) => ({
+        id,
+        path,
+        mode,
+        guide,
+      })),
+      at: 0,
+      draft: "",
+    };
     this.focus = true;
     this.remember();
     this.refresh();
   }
   async finish(i: Item, action: string, props: Partial<EventRow> = {}) {
     const s = this.session;
-    if (!s || s.queue[s.at] !== i || this.writing) return;
+    if (!s || this.writing) return;
+    const ref = s.queue[s.at];
     this.writing = true;
     try {
+      const current = await this.check(i);
+      if (
+        !current ||
+        this.session !== s ||
+        s.queue[s.at] !== ref ||
+        (await this.resolve(ref))?.id !== i.id
+      )
+        return;
       if (!i.card) await rememberPassage(this, i);
-      await this.store.record(i.id, action, props);
+      await this.store.record(i.id, action, {
+        ...props,
+        revision: i.word ? i.revision : undefined,
+        interval: i.reading ? interval(i, this.c) : undefined,
+      });
+      this.catalog.invalidateHistory();
     } finally {
       this.writing = false;
     }
+    this.advance(s);
+  }
+  advance(s: Session) {
+    if (this.session !== s) return;
     s.at++;
     s.draft = "";
     if (s.at >= s.queue.length) {
@@ -208,6 +393,14 @@ export default class Pacer extends Plugin {
     }
     this.remember();
     this.refresh();
+  }
+  async openPath(path: string, section = "", anchor = "") {
+    if (!this.store.file(path)) throw Error("Source unavailable.");
+    await this.app.workspace.openLinkText(
+      destination(path, section, anchor),
+      path,
+      "tab",
+    );
   }
   async source(i: Item) {
     const f = this.store.file(i.path);
@@ -236,9 +429,37 @@ class View extends ItemView {
   async onOpen() {
     await this.draw();
   }
-  async draw() {
+  private drawn = 0;
+  private readonly searches = new Map<string, string>();
+  private displayed?: { ref: Reference; snapshot?: string };
+  async draw(background = false) {
     const p = this.p;
+    const previous = this.displayed;
+    // An unrelated vault write must not detach the draft editor or hide a revealed answer.
+    if (
+      background &&
+      previous &&
+      p.focus &&
+      p.session?.queue[p.session.at] === previous.ref
+    ) {
+      const current = await p.resolve(previous.ref);
+      if (
+        previous !== this.displayed ||
+        previous.snapshot === JSON.stringify(current)
+      )
+        return;
+    }
+    const draw = ++this.drawn;
+    this.displayed = undefined;
     const parent = this.contentEl;
+    const active = parent.querySelector<HTMLInputElement>(
+      "input[data-pacer-section]:focus",
+    );
+    const cursor = active && {
+      section: active.dataset.pacerSection,
+      start: active.selectionStart,
+      end: active.selectionEnd,
+    };
     parent.replaceChildren();
     const page = el(parent, "div", "", "pacer");
     el(
@@ -252,28 +473,61 @@ class View extends ItemView {
         el(page, "p", "Open a Markdown note to see its learning tools.");
         return;
       }
-      const i = p.store.describe(f, p.c);
-      el(page, "h3", i.title);
-      button(page, "Classify", () => classify(p, i));
-      button(page, "Develop idea", () => develop(p, i, ""));
-      button(page, "Create flashcard", () => compose(p, i));
-      el(page, "p", prompt(i, p.c, 0));
+      const state = await p.catalog.get(p.c);
+      if (draw !== this.drawn) return;
+      const i = state.notes.find(
+        (item) =>
+          item.path === f.path &&
+          (!item.reading?.collection || item.reading.quote !== undefined),
+      );
       const mode = select(
         page,
         "Review eligibility",
         ["Follow rules", "Include", "Exclude"],
-        Object.hasOwn(p.c.overrides, i.path)
-          ? p.c.overrides[i.path]
+        Object.hasOwn(p.c.overrides, f.path)
+          ? p.c.overrides[f.path]
             ? "Include"
             : "Exclude"
           : "Follow rules",
       );
       mode.onchange = async () => {
-        if (mode.selectedIndex === 0) delete p.c.overrides[i.path];
-        else p.c.overrides[i.path] = mode.selectedIndex === 1;
+        if (mode.selectedIndex === 0) delete p.c.overrides[f.path];
+        else p.c.overrides[f.path] = mode.selectedIndex === 1;
         await p.saveData(p.c);
         p.refresh();
+        p.refresh(true);
       };
+      if (!i) {
+        const related = [...state.notes, ...state.words].filter(
+          (item) => item.reading?.collection === f.path || item.path === f.path,
+        );
+        el(page, "h3", f.basename);
+        el(
+          page,
+          "p",
+          related.length
+            ? related.length + " individual reviews"
+            : "This note is outside whole-note review.",
+        );
+        for (const item of related.slice(0, 12))
+          button(page, item.title, async () => {
+            await p.open();
+            await p.start([item]);
+          });
+        if (state.works.some((w) => w.source.path === f.path))
+          el(
+            page,
+            "p",
+            "Select text and run Send selection to PACER, or check Workday on the dashboard.",
+          );
+        button(page, "Open dashboard", () => p.open());
+        return;
+      }
+      el(page, "h3", i.title);
+      button(page, "Classify", () => classify(p, i));
+      button(page, "Develop idea", () => develop(p, i, ""));
+      button(page, "Create flashcard", () => compose(p, i));
+      el(page, "p", prompt(i, p.c, 0));
       button(
         page,
         "Review this note",
@@ -287,14 +541,18 @@ class View extends ItemView {
 
       return;
     }
-    const h = await p.store.history();
+    const data = await p.catalog.get(p.c);
+    if (draw !== this.drawn) return;
+    const h = data.history;
     const s = p.session;
     if (s && p.focus) {
-      await this.exercise(page, s, h);
+      await this.exercise(page, s, h, draw);
       return;
     }
     el(page, "h1", "Today");
-    const items = await p.notes();
+    const library = await p.library();
+    if (draw !== this.drawn) return;
+    const items = library.data.notes;
 
     const panel = el(page, "section", "", "pacer-panel");
     el(panel, "h2", s ? "Continue your review" : "Daily review");
@@ -332,11 +590,44 @@ class View extends ItemView {
       });
     button(panel, "Handbook", () => help(p, 0));
     button(panel, "Note sidebar", () => p.open(true));
-    await dashboard(p, page, items, h, panel);
+    await dashboard(p, page, library, panel, this.searches);
+    const doc = page.ownerDocument;
+    if (cursor && draw === this.drawn && doc.activeElement === doc.body) {
+      const target = [
+        ...page.querySelectorAll<HTMLInputElement>("input[data-pacer-section]"),
+      ].find((el) => el.dataset.pacerSection === cursor.section);
+      target?.focus({ preventScroll: true });
+      target?.setSelectionRange(cursor.start, cursor.end);
+    }
   }
-  async exercise(page: HTMLElement, s: Session, h: EventRow[]) {
+  async exercise(page: HTMLElement, s: Session, h: EventRow[], draw: number) {
     const p = this.p;
-    const i = s.queue[s.at];
+    const ref = s.queue[s.at];
+    const i = await p.resolve(ref);
+    if (draw !== this.drawn) return;
+    this.displayed = { ref, snapshot: JSON.stringify(i) };
+    if (!i) {
+      el(page, "h2", "Review unavailable");
+      el(
+        page,
+        "p",
+        "Check sync, exclusions or upgrade matches. Your draft is still on this device.",
+      );
+      const draft = input(page, "Recover draft", s.draft, true);
+      draft.oninput = () => {
+        s.draft = draft.value;
+        p.remember();
+      };
+      button(page, "Pause", () => {
+        p.focus = false;
+        p.refresh();
+      });
+      button(page, "Skip without grading", () => {
+        if (s.draft) throw Error("Copy and clear the draft first.");
+        p.advance(s);
+      });
+      return;
+    }
     const head = el(page, "div", "", "pacer-row");
     el(
       head,
@@ -352,6 +643,7 @@ class View extends ItemView {
     meter.max = s.queue.length;
     meter.value = s.at;
     if (i.mode) el(page, "small", i.mode);
+    if (i.notice) el(page, "p", i.notice, "pacer-panel");
     if (i.card) {
       recall(p, page, i);
       return;
@@ -384,8 +676,27 @@ class View extends ItemView {
     };
     const preview = el(columns, "aside", "", "pacer-preview");
     preview.hidden = true;
-    button(work, "Preview source", () => {
-      preview.hidden = !preview.hidden;
+    button(work, "Preview source", async () => {
+      if (!preview.hidden) {
+        preview.hidden = true;
+        return;
+      }
+      const fresh = await p.check(i);
+      if (!fresh) return;
+      const r = fresh.reading;
+      const text = r
+        ? [r.quote, r.original !== r.quote ? r.original : ""]
+            .filter(Boolean)
+            .join("\n\nCurrent highlight\n")
+        : fresh.insight
+          ? fresh.insight.original
+          : await p.store.body({ ...fresh, text: "" });
+      preview.replaceChildren();
+      button(preview, "Close", () => {
+        preview.hidden = true;
+      });
+      el(preview, "p", text || "No preview available.");
+      preview.hidden = false;
     });
     button(work, "AI assistance", () =>
       assist(p, i, s.draft || work.ownerDocument.getSelection()?.toString()),
@@ -409,7 +720,7 @@ class View extends ItemView {
     if (i.guide === undefined)
       button(work, "Connect", () => develop(p, i, s.draft, true));
     button(work, "Develop idea", () => develop(p, i, s.draft));
-    if (i.passage)
+    if (i.passage || i.insight)
       button(work, "Save reflection", async () => {
         if (!s.draft.trim()) throw Error("Write a reflection first");
         await rememberPassage(p, i, undefined, s.draft);
@@ -419,16 +730,7 @@ class View extends ItemView {
       button(work, "Book information", () => bookInfo(p, i));
     button(work, "Create flashcard", () => compose(p, i, s.draft));
     button(work, "Open note", () => p.source(i));
-    button(preview, "Close", () => {
-      preview.hidden = true;
-    });
-    el(
-      preview,
-      "p",
-      i.passage || i.guide !== undefined
-        ? await p.store.body({ ...i, text: "" })
-        : body,
-    );
+    originActions(p, work, i);
     if (i.url) link(work, "Open in BookOrbit", i.url);
     const actions = el(page, "div", "", "pacer-actions");
     for (const action of ["Next", "Sooner", "Less often"])
@@ -462,6 +764,7 @@ class Preferences extends PluginSettingTab {
     configure(this.p, page);
     bookSettings(this.p, page);
     customize(this.p, page);
+    discoverySettings(this.p, page);
     el(page, "h2", "Review rules");
     for (const key of ["include", "exclude", "allow", "block"] as const) {
       const e = input(

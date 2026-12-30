@@ -1,10 +1,11 @@
 {
   "name": "obsidian-pacer",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --import tsx --test tests/*.test.ts",
+    "test:workflow": "pnpm run build && node --import tsx tests/workflow.mjs",
     "lint": "eslint src tests",
     "format": "prettier --write src tests *.json *.mjs *.css",
     "check": "tsc --noEmit && pnpm run lint && prettier --check src tests *.json *.mjs *.css && pnpm test",

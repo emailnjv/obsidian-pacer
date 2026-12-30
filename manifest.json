@@ -1,9 +1,9 @@
 {
   "id": "pacer",
   "name": "PACER",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "minAppVersion": "1.11.4",
-  "description": "Rediscover notes, review flashcards and develop connected ideas using PACER and your slip-box.",
+  "description": "Review notes, BookOrbit highlights, vocabulary and approved Workday insights with PACER.",
   "author": "PACER contributors",
   "isDesktopOnly": false
 }

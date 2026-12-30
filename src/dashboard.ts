@@ -1,52 +1,48 @@
 import { setIcon } from "obsidian";
 import { resolveBook } from "./develop";
-import { enrolled } from "./handbook";
+import { integrationPanel } from "./integration-ui";
 import type Pacer from "./main";
-import { day, stages, type Item, type EventRow } from "./core";
-import { button, dialog, el, input } from "./ui";
-import { modes, plan } from "./plan";
-import { cards } from "./recall";
+import { day, stages } from "./core";
+import { button, dialog, el, input, pages } from "./ui";
+import { modes, batchSize } from "./plan";
 
 export async function dashboard(
   p: Pacer,
   page: HTMLElement,
-  items: Item[],
-  h: EventRow[],
+  library: Awaited<ReturnType<Pacer["library"]>>,
   panel: HTMLElement,
+  searches: Map<string, string>,
 ) {
-  const tasks = enrolled(p, h);
-  const deck = [...(await cards(p, items, h)), ...tasks.filter((i) => i.card)];
-  const { pools, queue } = plan(
-    [...items, ...tasks.filter((i) => !i.card)],
-    deck,
-    h,
-    p.c,
-    Date.now(),
-  );
-
+  const { deck, data, pools, queue } = library;
+  const { notes: items, history: h } = data;
+  integrationPanel(p, panel, data);
   button(panel, "Browse cards", () => {
     const m = dialog(p.app, "Flashcards");
     const query = input(m.contentEl, "Find a question");
     const rows = el(m.contentEl, "div");
     const render = () => {
       rows.replaceChildren();
-      for (const card of deck.filter((i) =>
-        i.card!.q.toLowerCase().includes(query.value.toLowerCase()),
-      )) {
-        const row = el(rows, "div", "", "pacer-row");
-        el(row, "span", card.card!.q);
-        el(
-          row,
-          "small",
-          card.card!.due
-            ? "Due " + new Date(card.card!.due).toLocaleDateString()
-            : "New",
-        );
-        button(row, card.guide === undefined ? "Edit" : "Guide", () => {
-          m.close();
-          return p.source({ ...card, path: card.card!.file });
-        });
-      }
+      pages(
+        rows,
+        deck.filter((i) =>
+          i.card!.q.toLowerCase().includes(query.value.toLowerCase()),
+        ),
+        (card) => {
+          const row = el(rows, "div", "", "pacer-row");
+          el(row, "span", card.card!.q);
+          el(
+            row,
+            "small",
+            card.card!.due
+              ? "Due " + new Date(card.card!.due).toLocaleDateString()
+              : "New",
+          );
+          button(row, card.guide === undefined ? "Edit" : "Guide", () => {
+            m.close();
+            return p.source({ ...card, path: card.card!.file });
+          });
+        },
+      );
       if (!rows.children.length)
         el(
           rows,
@@ -68,10 +64,12 @@ export async function dashboard(
   el(page, "h2", "Independent activities");
   const grid = el(page, "div", "", "pacer-grid");
   modes.forEach((name, n) => {
-    const b = button(grid, "", () => p.start(pools[n]));
+    const b = button(grid, "", () =>
+      p.start(pools[n].slice(0, batchSize).map((i) => ({ ...i, mode: name }))),
+    );
     setIcon(
       el(b, "span"),
-      ["layers", "compass", "pencil", "link", "sprout", "tags"][n],
+      ["layers", "compass", "pencil", "link", "sprout", "tags", "languages"][n],
     );
     el(b, "span", name);
     el(b, "strong", String(pools[n].length));
@@ -103,7 +101,8 @@ export async function dashboard(
             )
           : items;
     el(page, "h2", section);
-    const filter = input(page, "Find an eligible note");
+    const filter = input(page, "Find an eligible note", searches.get(section));
+    filter.dataset.pacerSection = section;
     const results = el(page, "div");
     const render = () => {
       results.replaceChildren();
@@ -116,7 +115,7 @@ export async function dashboard(
         for (const i of matches.slice(limit - 6, limit)) {
           const row = el(results, "div", "", "pacer-row");
           el(row, "span", i.title);
-          el(row, "small", i.kind || stages[i.stage] || "Note");
+          el(row, "small", i.notice || i.kind || stages[i.stage] || "Note");
           if (i.unmatched)
             button(row, i.unmatched + " unmatched", () => resolveBook(p, i));
           button(row, "Review", () => p.start([i]));
@@ -132,7 +131,10 @@ export async function dashboard(
       more();
       if (!results.children.length) el(results, "small", "No matching notes.");
     };
-    filter.oninput = render;
+    filter.oninput = () => {
+      searches.set(section, filter.value);
+      render();
+    };
     render();
   }
 }

@@ -1,4 +1,5 @@
-import { App, TFile, getAllTags } from "obsidian";
+import { App, TFile, getAllTags, parseYaml, stringifyYaml } from "obsidian";
+import { workSource } from "./workday";
 import {
   clean,
   eligible,
@@ -12,20 +13,65 @@ import {
   type Item,
 } from "./core";
 
-export function eventRows(text: string): EventRow[] {
+export function eventRows(
+  text: string,
+  invalid: () => void = () => {},
+): EventRow[] {
   const out: EventRow[] = [];
   for (const line of text.split("\n")) {
-    if (!line.startsWith("- {")) continue;
-    const e = JSON.parse(line.slice(2));
+    if (!line.trim()) continue;
+    if (!line.startsWith("- {")) {
+      if (line.startsWith("-")) invalid();
+      continue;
+    }
+    try {
+      const e = JSON.parse(line.slice(2));
 
-    if (!e.id || !e.target || !Number.isFinite(e.at) || !e.action)
-      throw Error("Invalid PACER review record");
-    out.push(e);
+      if (
+        typeof e.id !== "string" ||
+        typeof e.target !== "string" ||
+        !e.id ||
+        !e.target ||
+        !Number.isFinite(e.at) ||
+        !e.action ||
+        (e.grade != null &&
+          (![1, 2, 3, 4].includes(e.grade) ||
+            typeof e.round !== "string" ||
+            !Number.isFinite(new Date(e.at).getTime())))
+      )
+        throw Error("Invalid PACER review record");
+      out.push(e);
+    } catch {
+      invalid();
+    }
   }
 
   return out;
 }
 export class Store {
+  private cardFiles = new Map<string, { stamp: string; md: string }>();
+  async readCards(file: TFile) {
+    const stamp = file.stat.mtime + ":" + file.stat.size;
+    let cached = this.cardFiles.get(file.path);
+    if (!cached || cached.stamp !== stamp) {
+      cached = { stamp, md: await this.read(file.path) };
+      this.cardFiles.set(file.path, cached);
+    }
+    return cached.md;
+  }
+  codec = { parse: parseYaml, print: stringifyYaml };
+  problems = new Set<string>();
+  invalidate(path?: string) {
+    if (path) {
+      this.cardFiles.delete(path);
+      this.cache.delete(path);
+      this.problems.delete(path);
+    } else {
+      this.cardFiles.clear();
+      this.cache.clear();
+      this.problems.clear();
+    }
+  }
   private cache = new Map<
     string,
     { mtime: number; size: number; events: EventRow[] }
@@ -85,10 +131,13 @@ export class Store {
         saved.mtime !== f.stat.mtime ||
         saved.size !== f.stat.size
       ) {
+        this.problems.delete(f.path);
         saved = {
           mtime: f.stat.mtime,
           size: f.stat.size,
-          events: eventRows(await this.vault.cachedRead(f)),
+          events: eventRows(await this.vault.cachedRead(f), () =>
+            this.problems.add(f.path),
+          ),
         };
         this.cache.set(f.path, saved);
       }
@@ -108,6 +157,7 @@ export class Store {
 
     return {
       path: f.path,
+      modified: f.stat.mtime,
       id: book ? "book:" + book : f.path,
       stage: c.paths.findIndex((x) => under(f.path, x)),
       tags,
@@ -121,6 +171,18 @@ export class Store {
   index(c: Config) {
     return this.vault
       .getMarkdownFiles()
+      .filter((f) => {
+        const fm = this.app.metadataCache.getFileCache(f)?.frontmatter ?? {};
+        return (
+          !workSource(f.path, fm) &&
+          ![
+            "collection",
+            "dashboard",
+            "vocabulary",
+            "vocabulary-redirect",
+          ].includes(fm.bo_kind)
+        );
+      })
       .map((f) => this.describe(f, c))
       .filter((i) => eligible(i.path, i.tags, c));
   }

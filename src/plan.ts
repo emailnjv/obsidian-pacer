@@ -1,4 +1,11 @@
-import { due, score, type Config, type Item, type EventRow } from "./core";
+import {
+  byTarget,
+  due,
+  score,
+  type Config,
+  type Item,
+  type EventRow,
+} from "./core";
 export const modes = [
   "Recall",
   "Rediscover",
@@ -6,14 +13,48 @@ export const modes = [
   "Connect",
   "Develop",
   "Classify",
+  "Vocabulary",
 ];
-const cost = [25, 60, 120, 90, 150, 25];
+const cost = [25, 60, 120, 90, 150, 25, 25];
+export const batchSize = 40;
+function source(i: Item) {
+  if (i.reading) return i.reading.medium ?? "book";
+  if (i.insight) return "work";
+  if (i.word) return "vocabulary";
+  return i.book ? "book" : "note";
+}
+function spread(items: Item[], key: (i: Item) => string) {
+  const groups = new Map<string, Item[]>();
+  for (const i of items) {
+    const k = key(i),
+      group = groups.get(k) ?? [];
+    group.push(i);
+    groups.set(k, group);
+  }
+  const queue = [...groups.values()].map((group) => ({ group, index: 0 }));
+  const result: Item[] = [];
+  for (let n = 0; n < queue.length; n++) {
+    const entry = queue[n];
+    result.push(entry.group[entry.index++]);
+    if (entry.index < entry.group.length) queue.push(entry);
+  }
+  return result;
+}
+function rotate(items: Item[]) {
+  return spread(
+    spread(items, (i) => i.reading?.collection ?? i.insight?.source ?? i.path),
+    source,
+  );
+}
+
 export function plan(
   notes: Item[],
   deck: Item[],
   history: EventRow[],
   c: Config,
   now: number,
+  words: Item[] = [],
+  events = byTarget(history),
 ) {
   const boost = new Map<string, number>();
   for (const card of deck) {
@@ -29,13 +70,22 @@ export function plan(
   }
   const weight = (i: Item) =>
     (boost.get(i.passage ?? i.path) ?? 1) * (i.stage === 3 ? 1.15 : 1);
-  const ready = notes.filter((i) => due(i, history, c, now, weight(i)));
+  const log = (i: Item) => events.get(i.id) ?? [];
+  const ready = notes.filter((i) => due(i, log(i), c, now, weight(i)));
   const rank = new Map(
-    ready.map((i) => [i.id, score(i, history, c, now) * weight(i)]),
+    ready.map((i) => [i.id, score(i, log(i), c, now) * weight(i)]),
   );
-  ready.sort((a, b) => rank.get(b.id)! - rank.get(a.id)!);
+  ready.sort(
+    (a, b) =>
+      rank.get(b.id)! - rank.get(a.id)! ||
+      (b.modified ?? 0) - (a.modified ?? 0),
+  );
+  const practice = (items: Item[]) =>
+    items
+      .filter((i) => i.card!.due <= now)
+      .sort((a, b) => a.card!.due - b.card!.due);
   const groups = [
-    deck.filter((i) => i.card!.due <= now),
+    practice(deck),
     ready,
     ready.filter((i) => i.kind),
     ready
@@ -43,35 +93,59 @@ export function plan(
       .sort((a, b) => (a.connections ?? 0) - (b.connections ?? 0)),
     ready.filter((i) => i.stage === 0 || i.stage === 1),
     ready.filter((i) => !i.kind),
+    practice(words),
   ];
-  const pools = groups.map((g, n) => g.map((i) => ({ ...i, mode: modes[n] })));
-  const queue: Item[] = [];
-  const spent = modes.map(() => 0);
-  const seen = new Set<string>();
-  let left = c.minutes * 60;
-
-  while (left > 0) {
-    const options = modes
-      .map((_, n) => n)
-      .filter(
-        (n) =>
-          c.weights[n] > 0 &&
-          pools[n].some((i) => !seen.has(i.id)) &&
-          (cost[n] <= left || !queue.length),
-      );
+  const scheduled = (i: Item) => (i.card ? i.card.due > 0 : events.has(i.id));
+  const backlog = new Set<string>();
+  const tracks = groups.map((g, n) => {
+    const dueItems: Item[] = [],
+      fresh: Item[] = [];
+    for (const i of g) {
+      if (scheduled(i)) {
+        dueItems.push(i);
+        if (c.weights[n]) backlog.add(i.id);
+      } else fresh.push(i);
+    }
+    return [rotate(dueItems), rotate(fresh)].map((items) => ({
+      items,
+      index: 0,
+    }));
+  });
+  const pools = tracks.map(([a, b]) => a.items.concat(b.items));
+  const queue: Item[] = [],
+    seen = new Set<string>(),
+    spent = modes.map(() => 0);
+  const target = c.minutes * 60;
+  const dueShare = 0.5 + 0.35 * Math.min(1, backlog.size / (target / 25));
+  let used = 0,
+    dueTime = 0;
+  while (used < target) {
+    const options = tracks.flatMap((pair, n) => {
+      if (!c.weights[n] || used + cost[n] > target) return [];
+      return pair.flatMap((track, lane) => {
+        while (
+          track.index < track.items.length &&
+          seen.has(track.items[track.index].id)
+        )
+          track.index++;
+        if (track.index === track.items.length) return [];
+        return [{ n, lane, item: track.items[track.index] }];
+      });
+    });
     if (!options.length) break;
+    const prefer = used === 0 || dueTime < used * dueShare ? 0 : 1;
     options.sort(
       (a, b) =>
-        spent[a] / c.weights[a] - spent[b] / c.weights[b] ||
-        c.weights[b] - c.weights[a],
+        Number(a.lane !== prefer) - Number(b.lane !== prefer) ||
+        spent[a.n] / c.weights[a.n] - spent[b.n] / c.weights[b.n] ||
+        c.weights[b.n] - c.weights[a.n],
     );
-    const n = options[0];
-    const next = pools[n].find((i) => !seen.has(i.id))!;
-    queue.push(next);
+    const { n, lane, item } = options[0];
+    queue.push({ ...item, mode: modes[n] });
     spent[n] += cost[n];
-    left -= cost[n];
-    seen.add(next.id);
+    used += cost[n];
+    if (lane === 0) dueTime += cost[n];
+    seen.add(item.id);
   }
-
   return { queue, pools };
 }

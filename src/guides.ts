@@ -84,7 +84,7 @@ For a literature note about queues, explain the model first. In a project, predi
     "Classifying Information",
     `“Run a timed test” is a procedure. A result from testing a particular group is evidence. A mechanism that explains that result is conceptual.
 
-**Classify → Confirm classification** writes the PACER type to the note’s tags. For highlights it updates the book’s companion learning note instead. Stay unclassified if you are unsure. An AI suggestion requires confirmation.
+**Classify → Confirm classification** writes the PACER type to the note’s tags. For a Literature quote it also updates information_type. Standalone highlights keep their writing in PACER companions. Stay unclassified if you are unsure. An AI suggestion requires confirmation.
 
 Use the sidebar to override review eligibility. Priority runs from individual override to excluded tags, included tags, most specific folder, and global default. AI exclusions apply independently.`,
     "Does classifying a passage change the book’s type?",
@@ -158,7 +158,9 @@ Edit the Q and A lines in the companion note. Keep each on one line. Preserve th
   ],
   [
     "Daily Learning Workflow",
-    `Set the time target and activity shares in settings. The planner estimates durations and redistributes time when a category is empty. Pause when you need to switch tasks.
+    `Set the time target and activity shares in settings. Overdue work gets more time as the backlog grows. PACER rotates among sources and uses available time for other activities. Set a share to zero to leave that activity out of daily sessions. Pause when you need to switch tasks.
+
+In **Vocabulary**, recall a meaning before revealing its definition and examples. Each meaning has its own schedule. Open the vocabulary list on the dashboard to complete missing definitions in BookOrbit.
 
 Choose **Sooner** to revisit an idea, **Less often** for familiar material, or **Snooze** until a useful date. Independent activities let you work on one category.
 
@@ -180,11 +182,11 @@ Draft an answer first. Ask for a challenge to your reasoning. Check claims again
   ],
   [
     "Plugin Configuration",
-    `Map your folders in stage order. Exclude private folders. Daily notes are excluded by default. Adjust prompts, review intervals and dashboard sections in settings.
+    `Map your folders in stage order. Exclude private folders. Whole daily notes are excluded by default. **Workday discovery** checks their Notes section separately. Clear a heading list to disable that source or exclude a specific note in the sidebar. Adjust prompts, review intervals and dashboard sections in settings.
 
 Include **8 - Pacer** in Sync on every device. Back up its review logs, companion cards and learning notes before upgrades, along with the handbook and plugin settings.
 
-BookOrbit Sync owns imports. Set an HTTPS server and bearer token separately for optional read-only lookups. Offline previews work without this connection.`,
+BookOrbit Literature owns imports. Use **Upgrade matches** to compare earlier passages. Apply verified matches to retain learning history. Set an HTTPS server and bearer token separately for optional read-only lookups. Offline previews work without this connection.`,
     "Which folder holds learning history?",
     "8 - Pacer/Reviews.",
     "Check your folder rules and predict whether a daily note will appear.",
@@ -216,7 +218,11 @@ Keep learning data intact during temporary outages. Use Personal annotations for
 5. Test the idea in your next study session.
 6. Review the whole book. Which claims changed your actions? Which questions remain?
 
-A page can contain several highlights, each with separate history.`,
+A page can contain several highlights, each with separate history. Creating a Literature quote keeps the same review. **Save reflection** adds to Interpretation. **Connect** adds a link to Connections. Open **Earlier work** for the companion.
+
+## From a meeting to a reusable idea
+
+Open **Workday** on the dashboard. Check a suggested decision and its source. Approve it to create a Work Insight with your own interpretation and connections. To capture text elsewhere, select it in a saved work note and run **Send selection to PACER**. When a decision changes, choose **Compare or reconnect** on its insight before accepting revised wording.`,
     "When does a whole-book review help?",
     "When synthesizing several ideas and checking how they changed your actions.",
     "Choose two related passages and turn them into a testable idea.",

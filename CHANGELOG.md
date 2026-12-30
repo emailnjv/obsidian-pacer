@@ -1,5 +1,14 @@
 # Development milestones
 
+## 0.7.0 preview
+
+- Added account-specific highlight and quote reviews, guarded quote editing, and an upgrade preview for earlier passage histories.
+- Added independent meaning schedules and a completion list for BookOrbit vocabulary.
+- Added configurable Workday suggestions, manual selection, and individual approved Work Insights.
+- Balanced scheduled and new material in daily sessions. Restored access to personal cards after a source disappears.
+- Added a cancellable index, per-file caching, and device-local session references. Kept the original learning files and review logs.
+- Fixed background updates that interrupted drafts, hid revealed answers and cleared dashboard searches. Dismissed Workday suggestions now stay hidden when the filter changes.
+
 ## 0.6.1
 
 Switched development builds to pnpm with a frozen lockfile, hoisted dependencies and explicit build approval for esbuild. The previous npm lockfile is archived as `package-lock.json.f`. No plugin feature changes.

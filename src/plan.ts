@@ -1,3 +1,4 @@
+import { scheduledMeaning } from "./vocabulary";
 import {
   byTarget,
   due,
@@ -106,7 +107,7 @@ export function plan(
       .sort((a, b) => (a.connections ?? 0) - (b.connections ?? 0)),
     ready.filter((i) => i.stage === 0 || i.stage === 1),
     ready.filter((i) => !i.kind),
-    practice(words),
+    practice(words.filter((i) => scheduledMeaning(i, c))),
   ];
   const scheduled = (i: Item) => (i.card ? i.card.due > 0 : events.has(i.id));
   const backlog = new Set<string>();

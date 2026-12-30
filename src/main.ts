@@ -27,6 +27,7 @@ import {
   rebuild,
   sendSelection,
 } from "./integration-ui";
+import { enrollMigrated, vocabularyDays } from "./vocabulary";
 import { Store } from "./store";
 import { button, count, dialog, el, error, input, link, select } from "./ui";
 
@@ -201,8 +202,18 @@ export default class Pacer extends Plugin {
       this.app.workspace.on("file-open", () => this.refresh(true)),
     );
   }
+  vocabularyActivity = {
+    version: 1,
+    days: async (account: string, timezone: string) => {
+      const events = await this.store.history();
+      if (this.store.problems.size) throw Error("Review history unavailable");
+      return Object.fromEntries(vocabularyDays(events, account, timezone));
+    },
+  };
   changed(path: string) {
     this.catalog.invalidate(path);
+    if (under(path, root + "/Reviews"))
+      this.app.workspace.trigger("pacer:vocabulary-activity");
     window.clearTimeout(this.redraw);
     this.redraw = window.setTimeout(() => {
       this.refresh(false, true);
@@ -248,6 +259,7 @@ export default class Pacer extends Plugin {
   private settingsKey = "";
   async prepare() {
     const data = await this.catalog.get(this.c);
+    if (enrollMigrated(data.words, this.c)) await this.saveData(this.c);
     const tasks = enrolled(this, data.history);
     const deck = [
       ...(await cards(

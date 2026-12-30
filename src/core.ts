@@ -37,6 +37,9 @@ export const root = "8 - Pacer",
   handbook = "5 - Structure/PACER Handbook";
 export const defaults = {
   enrolled: [] as string[],
+  vocabularyDefaults: { general: true, technical: true, domain: true },
+  vocabularyOverrides: {} as Record<string, boolean>,
+  vocabularyMigrations: {} as Record<string, true>,
   minutes: 20,
   weights: [35, 20, 20, 10, 10, 5, 15],
   discovery: {
@@ -93,7 +96,15 @@ export interface Item {
     path?: string;
     original: string;
   };
-  word?: { language: string; hint: string; context: string[] };
+  word?: {
+    term?: string;
+    domains?: string[];
+    classification?: "general" | "technical" | "domain";
+    migrated?: boolean;
+    language: string;
+    hint: string;
+    context: string[];
+  };
   notice?: string;
   revision?: string;
   modified?: number;
@@ -233,6 +244,10 @@ export function byTarget(h: EventRow[]) {
 export function settings(value?: Partial<Config>): Config {
   const c = { ...structuredClone(defaults), ...value };
   c.weights = defaults.weights.map((fallback, n) => c.weights[n] ?? fallback);
+  c.vocabularyDefaults = {
+    ...defaults.vocabularyDefaults,
+    ...c.vocabularyDefaults,
+  };
   c.discovery = { ...defaults.discovery, ...c.discovery };
   return c;
 }

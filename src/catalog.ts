@@ -43,6 +43,7 @@ type Parsed = {
   passages?: Item[];
   quote?: Item;
   words?: Meaning[];
+  movedTerm?: { from: string; to: string };
   work?: WorkFile;
   legacy?: Legacy[];
   decisions?: Decision[];
@@ -134,7 +135,16 @@ export class Catalog {
       return {};
     }
     const meta = cache.frontmatter ?? {};
-    if (["dashboard", "vocabulary-redirect"].includes(meta.bo_kind)) return {};
+    if (
+      [
+        "dashboard",
+        "vocabulary-redirect",
+        "vocabulary-draft",
+        "vocabulary-migration",
+        "vocabulary-index",
+      ].includes(meta.bo_kind)
+    )
+      return {};
     if (
       ["collection", "quote", "vocabulary"].includes(meta.bo_kind) ||
       meta.pacer_insight ||
@@ -156,7 +166,14 @@ export class Catalog {
       if (fm.bo_kind === "quote")
         return { quote: await quoteNote(item, fm, body, raw) };
       if (fm.bo_kind === "vocabulary")
-        return { words: await vocabulary(item, fm, body) };
+        return {
+          words: await vocabulary(item, fm, body),
+          movedTerm:
+            typeof fm.bo_original_path === "string" &&
+            fm.bo_original_path.endsWith(".md")
+              ? { from: fm.bo_original_path, to: path }
+              : undefined,
+        };
       if (fm.pacer_insight)
         return { notes: [await workNote(item, fm, body, raw)] };
       const source = workSource(path, fm);
@@ -330,6 +347,25 @@ export class Catalog {
       all.flatMap((p) => p.legacy ?? []),
       history,
       all.flatMap((p) => p.decisions ?? []),
+    );
+    // Historical whole-note events stay attached to the note. Never use
+    // those events to grade its first meaning or rewrite the source log.
+    const paths = new Map<string, string | null>();
+    for (const { movedTerm: m } of all)
+      if (m) paths.set(m.from, paths.has(m.from) ? null : m.to);
+    for (const [from, to] of paths) {
+      if (
+        !to ||
+        mapping.aliases.has(from) ||
+        this.store.vault.getAbstractFileByPath(from)
+      )
+        continue;
+      mapping.aliases.set(from, to);
+    }
+    mapping.history = mapping.history.map((e) =>
+      paths.has(e.target) && mapping.aliases.has(e.target)
+        ? { ...e, target: mapping.aliases.get(e.target)! }
+        : e,
     );
     const events = byTarget(mapping.history);
     const words: Item[] = [],

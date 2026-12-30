@@ -4,6 +4,12 @@ PACER helps you decide what to do with the notes, highlights and vocabulary in y
 
 Version 0.7.0 is a local preview for Obsidian 1.11.4 or later.
 
+## Choose which meanings to practise
+
+Open **Vocabulary list** on the dashboard. General vocabulary, technical terminology and domain concepts start enabled. Use **Daily review** on a meaning to override its class. A migrated Term is enrolled once its definition is ready. **Reset choice** returns it to the current class default. Excluded folders and blocked tags still apply.
+
+Search for a word or filter by domain. **Practise selected** and **Practise all matches** include paused and early cards. Grading uses each meaning’s normal schedule. Different explanations of one meaning share that schedule. Missing answers stay under **Needs a definition**. Workday can read daily counts through PACER’s local activity interface. BookOrbit receives no enrolment, grades or schedules.
+
 ## Try the preview
 
 1. Back up your vault and settings. Start in a separate test vault. Copy the three files from `dist/pacer` into `.obsidian/plugins/pacer/` and enable PACER in Community plugins.

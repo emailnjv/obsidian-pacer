@@ -1,3 +1,4 @@
+import { scheduledMeaning, matchesMeaning } from "./vocabulary";
 import { Notice, type TFile } from "obsidian";
 import type Pacer from "./main";
 import { button, count, dialog, el, input, link, select, pages } from "./ui";
@@ -491,17 +492,88 @@ export function integrationPanel(p: Pacer, box: HTMLElement, data: Snapshot) {
       "p",
       "The dashboard count includes all defined meanings. The Vocabulary activity shows only new and due meanings. Each meaning has its own schedule.",
     );
+    const toggles = el(m.contentEl, "div", "", "pacer-row");
+    const checkbox = (
+      box: HTMLElement,
+      label: string,
+      value: boolean,
+      change: (checked: boolean) => void,
+    ) => {
+      const node = el(el(box, "label", label), "input");
+      node.type = "checkbox";
+      node.checked = value;
+      node.onchange = () => change(node.checked);
+    };
+    const save = async () => {
+      try {
+        await p.saveData(p.c);
+        p.refresh();
+        draw();
+      } catch {
+        new Notice("Could not save vocabulary preferences.");
+      }
+    };
+    el(
+      m.contentEl,
+      "small",
+      "Daily defaults apply to meanings without an individual choice. Migrated terms start enrolled.",
+    );
+    for (const [key, label] of [
+      ["general", "General vocabulary"],
+      ["technical", "Technical terminology"],
+      ["domain", "Domain concepts"],
+    ] as const) {
+      checkbox(toggles, label, p.c.vocabularyDefaults[key], (checked) => {
+        p.c.vocabularyDefaults[key] = checked;
+        void save();
+      });
+    }
     const query = input(m.contentEl, "Search by word or language");
+    const domains = [
+      ...new Set(
+        [...data.words, ...data.missing].flatMap((i) => i.word?.domains ?? []),
+      ),
+    ].sort();
+    const domain = select(m.contentEl, "Domain", ["All domains", ...domains]);
+    const selected = new Set<string>();
+    const matching = () =>
+      data.words.filter((i) =>
+        matchesMeaning(
+          i,
+          query.value,
+          domain.selectedIndex > 0 ? domain.value : "",
+        ),
+      );
+    const start = (set: Item[]) => {
+      if (!set.length) {
+        new Notice("Choose at least one defined meaning.");
+        return;
+      }
+      m.close();
+      return p.start(set);
+    };
+    const controls = el(m.contentEl, "div", "", "pacer-row");
+    const chosen = button(controls, "Practise selected", () =>
+      start(matching().filter((i) => selected.has(i.id))),
+    );
+    button(controls, "Practise all matches", () => start(matching()));
+    const countSelected = () => {
+      chosen.textContent =
+        "Practise selected · " +
+        matching().filter((i) => selected.has(i.id)).length;
+    };
+
     const list = el(m.contentEl, "div");
     const draw = () => {
       list.replaceChildren();
+      countSelected();
       const term = query.value.trim().toLowerCase();
       for (const [title, items] of [
         ["Needs a definition", data.missing],
         ["Defined meanings", data.words],
       ] as const) {
         const matches = items.filter((i) =>
-          i.title.toLowerCase().includes(term),
+          matchesMeaning(i, term, domain.selectedIndex > 0 ? domain.value : ""),
         );
         if (!matches.length) continue;
         el(list, "h3", title + " · " + matches.length);
@@ -512,6 +584,33 @@ export function integrationPanel(p: Pacer, box: HTMLElement, data: Snapshot) {
             const line = el(list, "section", "", "pacer-panel");
             el(line, "strong", i.title);
             if (i.card) {
+              const actions = el(line, "div", "", "pacer-row");
+              checkbox(
+                actions,
+                "Select for practice",
+                selected.has(i.id),
+                (checked) => {
+                  if (checked) selected.add(i.id);
+                  else selected.delete(i.id);
+                  countSelected();
+                },
+              );
+              checkbox(
+                actions,
+                "Daily review",
+                scheduledMeaning(i, p.c),
+                (checked) => {
+                  p.c.vocabularyOverrides[i.id] = checked;
+                  void save();
+                },
+              );
+              if (Object.hasOwn(p.c.vocabularyOverrides, i.id))
+                button(actions, "Reset choice", () => {
+                  delete p.c.vocabularyOverrides[i.id];
+                  return save();
+                });
+              if (i.word?.domains?.length)
+                el(line, "small", i.word.domains.join(" · "));
               el(
                 line,
                 "p",
@@ -558,6 +657,7 @@ export function integrationPanel(p: Pacer, box: HTMLElement, data: Snapshot) {
         );
     };
     query.oninput = draw;
+    domain.onchange = draw;
     draw();
   });
   if (data.missing.length)

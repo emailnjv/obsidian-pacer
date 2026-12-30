@@ -180,6 +180,9 @@ export class Store {
             "dashboard",
             "vocabulary",
             "vocabulary-redirect",
+            "vocabulary-draft",
+            "vocabulary-index",
+            "vocabulary-migration",
           ].includes(fm.bo_kind)
         );
       })

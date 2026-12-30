@@ -305,11 +305,30 @@ export async function vocabulary(base: Item, fm: Fields, body: string) {
         const excerpt = parts.get("passage-" + s.id);
         if (s.hasContext && excerpt) context.push(excerpt.replace(/^> /, ""));
       }
+    const domains = Array.isArray(e.domains)
+      ? e.domains.filter((x: unknown): x is string => typeof x === "string")
+      : [];
+    const classification = ["general", "domain", "technical"].includes(
+      e.classification,
+    )
+      ? e.classification
+      : "general";
+    const label =
+      (typeof e.label === "string" && e.label.trim()) ||
+      (classification === "domain" ? domains.join(" · ") : "");
+    for (const encounter of Array.isArray(e.encounters) ? e.encounters : []) {
+      if (typeof encounter?.excerpt === "string" && encounter.excerpt.trim())
+        context.push(encounter.excerpt);
+    }
     const q =
       e.word +
       " · " +
       language +
-      (fm.bo_entries.length > 1 ? " · Meaning " + (out.length + 1) : "");
+      (label
+        ? " · " + label
+        : fm.bo_entries.length > 1
+          ? " · Meaning " + (out.length + 1)
+          : "");
     const url = webLink(
       account.split("#")[0] + "/vocabulary?entry=" + encodeURIComponent(e.id),
     );
@@ -319,7 +338,15 @@ export async function vocabulary(base: Item, fm: Fields, body: string) {
       title: q,
       stage: 1,
       kind: undefined,
-      word: { language, context, hint },
+      word: {
+        term: e.word,
+        classification,
+        domains,
+        migrated: e.migrated === true,
+        language,
+        context,
+        hint,
+      },
       text: context.join("\n\n"),
       url,
       revision: await signature(a),
